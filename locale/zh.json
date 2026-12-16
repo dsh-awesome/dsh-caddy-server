@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Caddy 管理",
+    "description": "管理本机和远程服务器上的 Caddy 站点。"
+  }
+}

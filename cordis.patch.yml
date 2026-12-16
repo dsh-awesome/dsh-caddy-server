@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-caddy-server
+      name: "@dsh-awesome/dsh-caddy-server"

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Caddy Manager",
+    "description": "Manage Caddy sites on this device and over SSH."
+  }
+}
