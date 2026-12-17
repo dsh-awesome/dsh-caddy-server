@@ -4,6 +4,10 @@ import icon from '../styles/caddy-official.png';
 
 export function CaddyIcon({ size = 16 }: { size?: number }) {
   return (
-    <span className="cc-logo" aria-hidden="true" style={{ width: size, height: size, maskImage: `url(${icon})` }} />
+    <span
+      className="dsh-caddy-server-logo"
+      aria-hidden="true"
+      style={{ width: size, height: size, maskImage: `url(${icon})` }}
+    />
   );
 }

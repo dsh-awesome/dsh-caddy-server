@@ -2,29 +2,27 @@ import * as React from 'react';
 
 import { name } from '../shared';
 import { CaddyIcon } from './components/CaddyIcon';
+import { PluginConfig } from './components/PluginConfig';
 import type { ClientContext } from './context';
-import { text } from './locale';
-import { Settings } from './pages/Settings';
+import { bindLocale, localized, text } from './locale';
+import { CaddyManager } from './pages/CaddyManager';
 
-export const inject = ['slots'];
+const packageName = '@dsh-awesome/' + name;
 
-const bundle = `@dsh-awesome/${name}`;
+export const inject = ['slots', 'locale', 'layout'];
 
-function PluginConfig({ view }: { view?: string }) {
-  return view === 'summary' ? null : <Settings />;
-}
-
-export function apply({ slots }: ClientContext) {
-  slots.inject('settings.section', () =>
-    slots.register({ name: 'settings.section', id: name, order: 28, label: () => text.title }, Settings),
-  );
-  slots.inject('settings.section.icon', () =>
-    slots.register({ name: 'settings.section.icon', id: name, order: 28 }, CaddyIcon),
+export function apply({ slots, locale, layout }: ClientContext) {
+  bindLocale(locale);
+  slots.inject('main', () => slots.register({ name: 'main', key: name }, localized(CaddyManager)));
+  slots.inject('sidebar.panellist', () =>
+    slots.register({ name: 'sidebar.panellist', id: name, order: 40, label: () => text.title }, CaddyIcon),
   );
   slots.inject('plugins.bundle.config', () =>
-    slots.register({ name: 'plugins.bundle.config', key: bundle }, PluginConfig),
-  );
-  slots.inject('plugins.row.config', () =>
-    slots.register({ name: 'plugins.row.config', key: `${bundle}#${name}` }, PluginConfig),
+    slots.register(
+      { name: 'plugins.bundle.config', key: packageName },
+      localized(({ view }: { view: 'page' | 'summary' }) =>
+        view === 'page' ? <PluginConfig open={() => layout.selectPanel(name)} /> : null,
+      ),
+    ),
   );
 }

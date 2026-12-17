@@ -1,3 +1,4 @@
+import base64
 import concurrent.futures
 import fcntl
 import hashlib
@@ -6,12 +7,14 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
-import time
 import uuid
+import zlib
 
 
 class Error(Exception):
@@ -32,16 +35,16 @@ def command(*args, data=None, timeout=5):
         return None
 
 
-class PrivateAdmin(http.client.HTTPConnection):
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect("/run/dsh-caddy/admin.sock")
+CADDY = Path("/etc/caddy/Caddyfile")
+CADDY_UNIT = Path("/etc/systemd/system/caddy.service")
+CADDY_RUNTIME_UNIT = Path("/run/systemd/system/caddy.service")
+CADDY_MASK = Path("/var/lib/systemd/deb-systemd-helper-masked/caddy.service")
+ADMIN = ("127.0.0.1", 2019)
+DSH_BACKEND = "127.0.0.1:3080"
 
 
-def runtime(legacy=False):
-    client = (PrivateAdmin("localhost", timeout=2) if legacy else
-              http.client.HTTPConnection("127.0.0.1", 2019, timeout=2))
+def runtime():
+    client = http.client.HTTPConnection(*ADMIN, timeout=2)
     try:
         client.request("GET", "/config/")
         response = client.getresponse()
@@ -55,14 +58,8 @@ def runtime(legacy=False):
         client.close()
 
 
-def location():
-    paths = [Path("/etc/caddy/Caddyfile"), Path("/opt/homebrew/etc/Caddyfile"),
-             Path("/usr/local/etc/Caddyfile")]
-    return next((p for p in paths if p.is_file()), paths[0])
-
-
-def adapt(path, binary="caddy"):
-    source = command(binary, "adapt", "--config", path, "--adapter", "caddyfile")
+def adapt(path):
+    source = command("caddy", "adapt", "--config", path, "--adapter", "caddyfile")
     if source:
         return json.loads(source)
 
@@ -101,9 +98,8 @@ def sites_of(config):
                              for u in item.get("upstreams", [])]
                 targets = [v for v in upstreams if re.fullmatch(r"[\w.\-:\[\]]{1,255}", v)]
                 kind, target = "custom", ""
-                backend = next((u for u in targets if u in ("127.0.0.1:3080", "127.0.0.1:3081")), "")
-                if backend or "unix//run/dsh-web/entry.sock" in upstreams:
-                    kind, target = "dsh", backend
+                if upstreams == [DSH_BACKEND]:
+                    kind, target = "dsh", DSH_BACKEND
                 elif targets:
                     kind, target = "proxy", targets[0]
                 elif any(h["handler"] == "file_server" for h in items):
@@ -135,8 +131,8 @@ def certificate(site):
         pass
 
 
-def recent(unit):
-    data = command("journalctl", "-u", unit, "-o", "cat", "--no-pager", "-n", "100", timeout=3)
+def recent():
+    data = command("journalctl", "-u", "caddy", "-o", "cat", "--no-pager", "-n", "100", timeout=3)
     logs = []
     for line in reversed((data or "").splitlines()):
         try:
@@ -163,59 +159,87 @@ def recent(unit):
     return logs
 
 
+# service_conflict() and install_blocker() follow caddy_service_conflict() and ensure_caddy()
+# in dsh-oneclick's dsh.sh, which performs the installation. Keep them in sync.
+def service_conflict():
+    # Debian masks a removed service until its package is installed again.
+    if os.path.lexists(CADDY_RUNTIME_UNIT):
+        return True
+    fragment = command("systemctl", "show", "caddy", "-p", "FragmentPath", "--value")
+    if CADDY_UNIT.is_symlink() and os.readlink(CADDY_UNIT) == "/dev/null" and CADDY_MASK.is_file():
+        return bool(fragment and fragment not in (str(CADDY_UNIT), "/dev/null"))
+    return bool(fragment or os.path.lexists(CADDY_UNIT))
+
+
+def install_blocker():
+    if (sys.platform != "linux" or not Path("/run/systemd/system").is_dir()
+            or not Path("/etc/debian_version").is_file() or os.uname().machine not in ("x86_64", "aarch64")):
+        return "installUnsupported"
+    if os.geteuid() != 0:
+        return "installPermission"
+    if (shutil.which("caddy") or CADDY.parent.is_symlink() or CADDY.is_symlink()
+            or (CADDY.parent.exists() and not CADDY.parent.is_dir())
+            or (CADDY.exists() and not CADDY.is_file()) or service_conflict()):
+        return "installConflict"
+
+
 def snapshot(section):
-    legacy = command("systemctl", "is-active", "dsh-caddy") == "active"
-    unit = "dsh-caddy" if legacy else "caddy"
-    binary = "caddy"
-    if legacy:
-        path = Path("/opt/dsh-web/caddy/Caddyfile")
-        pid = command("systemctl", "show", unit, "-p", "MainPID", "--value")
-        if pid and pid.isdigit():
-            exe = os.path.realpath("/proc/" + pid + "/exe")
-            if re.fullmatch(r"/opt/dsh-web/caddy/caddy-[0-9.]+", exe):
-                binary = exe
-    else:
-        path = location()
-    version = (command(binary, "version") or "").split()
-    config = runtime(legacy)
+    version = (command("caddy", "version") or "").split()
+    config = runtime()
     live = config is not None
-    if not live and version and path.is_file():
-        config = adapt(path, binary)
-    state = ("legacy" if legacy else "running" if live else "file" if config else
-             "stopped" if version else "absent")
+    if not live and version and CADDY.is_file() and not CADDY.is_symlink():
+        config = adapt(CADDY)
+    state = "running" if live else "file" if config else "stopped" if version else "absent"
     sites = sites_of(config or {})
-    changes, writable = [], False
-    if live and not legacy and version:
+    changes = []
+    file_reason = "unavailable"
+    if version:
         try:
-            store = Store(path)
-            store.load(config)
-            writable = True
-            for site in sites:
-                rule = store.rules.get(site["host"])
-                if (rule and site["https"] == rule["https"] and site["kind"] == "proxy"
-                        and site["target"] == f"127.0.0.1:{rule['port']}"):
-                    site["managed"] = rule
-            if section == "changes":
-                changes = store.history[:20]
-        except (Error, OSError, ValueError, KeyError, TypeError):
+            # A file-only snapshot cannot verify a reload against the running service.
+            file_reason = write_blocker(config if live else None)
+        except (OSError, ValueError):
             pass
-    if section == "certificates" and (live or legacy):
+    if file_reason is None:
+        try:
+            source = read_source(CADDY)
+            rules = managed_rules(source, sites)
+            for site in sites:
+                rule = rules.get(site["host"])
+                if rule:
+                    site["managed"] = rule
+                    site["config"] = render(rule)
+            if section == "changes":
+                changes = [change for change, _ in site_changes(source, config)]
+        except (Error, OSError, ValueError):
+            file_reason = "unavailable"
+    if section == "certificates" and live:
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(certificate, sites[:48]))
-    return dict(version=version[0][:48] if version else "", state=state, writable=writable,
-                sites=sites, logs=recent(unit) if section == "logs" else [], changes=changes)
+    return dict(version=version[0][:48] if version else "", state=state,
+                installBlocker=install_blocker() if state == "absent" else None,
+                start=start_status() if version and not live else None,
+                fileReason=file_reason, writable=file_reason is None,
+                sites=sites, logs=recent() if section == "logs" else [], changes=changes)
 
 
 def main(request):
     try:
         if request["action"] == "read":
             result = snapshot(request["section"])
+        elif request["action"] == "install":
+            result = install_caddy()
+        elif request["action"] == "start":
+            result = start_caddy()
+        elif request["action"] == "file":
+            result = open_caddyfile()
         else:
-            result = change_site(request)
+            result = change_config(request)
     except Error as exc:
         result = {"error": str(exc)}
     except PermissionError:
         result = {"error": "permission"}
+    except subprocess.TimeoutExpired:
+        result = {"error": "timeout"}
     except (OSError, ValueError, TypeError, KeyError, IndexError):
         result = {"error": "unavailable"}
     print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

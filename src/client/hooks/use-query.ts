@@ -26,7 +26,14 @@ export function useQuery<T>(command: Query | null, interval = 5_000) {
         const value = await request<T>(command, signal);
         if (!signal.aborted) setState({ key, value });
       } catch (e) {
-        if (!signal.aborted) setState({ key, error: errorText(e), missing: e === 'missing' });
+        // A failed poll keeps the last good value so the page stays readable while offline.
+        if (!signal.aborted)
+          setState((prev) => ({
+            key,
+            value: prev?.key === key ? prev.value : undefined,
+            error: errorText(e),
+            missing: e === 'missing',
+          }));
       } finally {
         loading = false;
         if (!signal.aborted) timer = window.setTimeout(update, interval);

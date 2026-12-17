@@ -1,64 +1,175 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { inflateSync } from 'node:zlib';
 
 import { apply } from '../dist/index.js';
 
 const device = { id: 'ssh-test', address: 'demo@server:22' };
 const headers = { 'content-type': 'application/json', 'x-dsh-caddy': '1' };
 
-function host() {
+function preview(task) {
+  const change = ['config', 'restore'].includes(task.intent.kind)
+    ? { changed: true, diff: '-before\n+after' }
+    : { kind: task.intent.kind };
+  return { revision: 'version', change };
+}
+
+// A host with a fake Multi Server that records the task and the script of every run.
+function host(reply = (task) => (task.action === 'preview' ? preview(task) : { ok: true })) {
   let route, connect, dispose;
-  const calls = [];
+  const tasks = [];
+  const scripts = [];
   const devices = [device];
-  const bridge = {
+  const multiServer = {
     list: () => devices,
     async exec(id, command, signal, input) {
-      assert.equal(id, device.id);
+      // Multi Server rejects devices it does not know.
+      if (!devices.some((d) => d.id === id)) throw Object.assign(new Error('missing'), { code: 'missing' });
       assert.equal(command, 'python3 -I -B -');
       signal.throwIfAborted();
-      const payload = JSON.parse(Buffer.from(input.match(/fromhex\('([a-f0-9]+)'\)/)[1], 'hex'));
-      calls.push(payload);
-      const reply = payload.action === 'preview' ? { revision: 'version', change: { kind: 'add' } } : { ok: true };
-      return { stdout: JSON.stringify(reply), exitCode: 0, truncated: false };
+      const task = JSON.parse(inflateSync(Buffer.from(/b64decode\('([^']+)'\)/.exec(input)[1], 'base64')));
+      tasks.push(task);
+      scripts.push(input);
+      const result = await reply(task);
+      return 'stdout' in result ? result : { stdout: JSON.stringify(result), exitCode: 0, truncated: false };
     },
   };
   apply({
     connection: { fetch: { register: (value) => (route = value) } },
     inject(keys, register) {
       assert.deepEqual(keys, ['dshMultiServer']);
-      connect = () => register({ dshMultiServer: bridge, effect: (fn) => (dispose = fn()) });
+      connect = () => register({ dshMultiServer: multiServer, effect: (fn) => (dispose = fn()) });
     },
   });
-
   async function call(body, requestHeaders = headers) {
-    const request = new Request('http://localhost' + route.path, {
-      method: 'POST',
-      headers: requestHeaders,
-      body: JSON.stringify(body),
-    });
-    const response = await route.fetch(request);
-    return response.status === 415 ? 415 : response.json();
+    const response = await route.fetch(
+      new Request('http://localhost' + route.path, {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify(body),
+      }),
+    );
+    if (response.status === 415) return 415;
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    return response.json();
   }
-
-  return { calls, call, devices, connect, disconnect: () => dispose() };
+  return { route, call, tasks, scripts, devices, connect: () => connect(), disconnect: () => dispose() };
 }
 
-test('device list follows the provider and never falls back to the local device', async () => {
+test('the route only accepts JSON posts that carry the plugin header', async () => {
+  const h = host();
+  h.connect();
+  assert.equal(h.route.path, '/api/dsh-caddy-server');
+  assert.deepEqual(h.route.methods, ['POST']);
+  const read = { action: 'read', id: device.id, section: 'sites' };
+  assert.equal(await h.call(read, {}), 415);
+  assert.equal(await h.call(read, { 'x-dsh-caddy': '1', 'content-type': 'text/plain' }), 415);
+  assert.deepEqual(h.tasks, []);
+  assert.equal((await h.call({ ...read, action: 'exec' })).error, 'invalid');
+});
+
+test('device list follows the provider', async () => {
   const h = host();
   const list = () => h.call({ action: 'devices' });
+  const read = { action: 'read', section: 'sites', id: device.id };
   assert.deepEqual(await list(), { devices: [] });
+  assert.equal((await h.call(read)).error, 'missing');
   h.connect();
   assert.deepEqual(await list(), { devices: [device] });
-  const read = { action: 'read', section: 'sites', id: device.id };
-  assert.equal(await h.call(read, {}), 415);
-  assert.equal((await h.call({ ...read, action: 'exec' })).error, 'invalid');
   assert.deepEqual(await h.call({ ...read, command: 'ignored' }), { ok: true });
-  assert.deepEqual(h.calls, [{ action: 'read', section: 'sites' }]);
+  assert.deepEqual(h.tasks, [{ action: 'read', section: 'sites' }]);
   h.devices.pop();
   assert.equal((await h.call(read)).error, 'missing');
   h.devices.push(device);
   h.disconnect();
   assert.deepEqual(await list(), { devices: [] });
+});
+
+test('start passes only the action to the selected server and requires the plugin header', async () => {
+  const h = host();
+  const start = { id: device.id, action: 'start', command: 'untrusted', unit: 'other.service' };
+  assert.equal((await h.call(start)).error, 'missing');
+  h.connect();
+  assert.equal(await h.call(start, {}), 415);
+  assert.equal((await h.call({ ...start, id: 'unknown' })).error, 'missing');
+  assert.deepEqual(await h.call(start), { ok: true });
+  assert.deepEqual(h.tasks, [{ action: 'start' }]);
+  assert.match(h.scripts[0], /def change_config\(/);
+  assert.doesNotMatch(h.scripts[0], /def install_caddy\(/);
+});
+
+test('installation runs once on the chosen SSH server and reports its result on refresh', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const h = host((task) => (task.action === 'install' ? promise : { ok: true }));
+  const install = { action: 'install', id: device.id, url: 'untrusted', args: ['--local'], script: 'untrusted' };
+  const read = { action: 'read', id: device.id, section: 'sites' };
+  assert.equal((await h.call(install)).error, 'missing');
+  h.connect();
+  assert.equal(await h.call(install, {}), 415);
+  assert.equal((await h.call({ ...install, id: 'local' })).error, 'missing');
+  assert.deepEqual(await h.call(install), { state: 'running' });
+  assert.equal((await h.call(install)).error, 'busy');
+  assert.equal((await h.call({ action: 'start', id: device.id })).error, 'busy');
+  assert.deepEqual(h.tasks, [{ action: 'install' }]);
+  assert.match(h.scripts[0], /def fetch_oneclick\(/);
+  assert.doesNotMatch(h.scripts[0], /def change_config\(/);
+  assert.deepEqual((await h.call(read)).installation, { state: 'running' });
+  resolve({ ok: true });
+  await new Promise(setImmediate);
+  assert.deepEqual((await h.call(read)).installation, { state: 'done' });
+  h.disconnect();
+  h.connect();
+  assert.equal((await h.call(read)).installation, undefined);
+});
+
+test('an installation error is reported without forwarding command output and allows retry', async () => {
+  const h = host((task) =>
+    task.action === 'install'
+      ? { stdout: '{"error":"oneclickIntegrity","detail":"private"}', exitCode: 0, truncated: false }
+      : { ok: true },
+  );
+  h.connect();
+  const command = { action: 'install', id: device.id };
+  await h.call(command);
+  await new Promise(setImmediate);
+  const snapshot = await h.call({ action: 'read', id: device.id, section: 'sites' });
+  assert.deepEqual(snapshot.installation, { state: 'failed', error: 'oneclickIntegrity' });
+  assert.deepEqual(await h.call(command), { state: 'running' });
+});
+
+test('target failures map to error codes without their output', async () => {
+  const replies = [
+    { stdout: 'Traceback: secret', exitCode: 1, truncated: false },
+    { stdout: '', exitCode: 127, truncated: false },
+    { stdout: '{}', exitCode: 0, truncated: true },
+    { stdout: 'not json', exitCode: 0, truncated: false },
+  ];
+  const h = host(() => replies.shift());
+  h.connect();
+  const read = { action: 'read', id: device.id, section: 'sites' };
+  for (const code of ['unavailable', 'python', 'limit', 'unavailable']) {
+    assert.deepEqual(await h.call(read), { error: code });
+  }
+});
+
+test('Caddyfile previews and restores use a single-use draft on the chosen device', async () => {
+  const h = host();
+  h.connect();
+  const { id } = device;
+  const revision = 'a'.repeat(64);
+  const config = { kind: 'config', revision, source: '# 你好\n'.repeat(6000) };
+  const restore = { kind: 'restore', revision, id: 'b'.repeat(32) };
+  await h.call({ action: 'file', id, path: '/ignored' });
+  assert.deepEqual(h.tasks, [{ action: 'file' }]);
+  for (const intent of [config, restore]) {
+    const { token, changed, diff } = await h.call({ action: 'preview', id, intent: { ...intent, path: '/ignored' } });
+    assert.ok(token && changed && diff);
+    const confirm = { action: 'apply', id, token };
+    assert.equal((await h.call({ ...confirm, id: 'local' })).error, 'stale');
+    assert.deepEqual(await h.call({ ...confirm, intent: { source: 'replaced' } }), { ok: true });
+    assert.deepEqual(h.tasks.at(-1), { action: 'apply', revision: 'version', intent });
+    assert.equal((await h.call(confirm)).error, 'stale');
+  }
 });
 
 test('preview binds the device and exact changes to a single confirmation', async () => {
@@ -67,15 +178,15 @@ test('preview binds the device and exact changes to a single confirmation', asyn
   const { id } = device;
   const rule = { host: 'app.example.com', https: 8443, port: 3000 };
   const intent = { kind: 'add', rule };
-  const preview = { action: 'preview', id, intent };
-  for (const bad of [{ host: 'bad.\nexample.com' }, { port: 65536 }, { https: 3000 }]) {
-    assert.equal((await h.call({ ...preview, intent: { ...intent, rule: { ...rule, ...bad } } })).error, 'invalid');
-  }
-  assert.equal(h.calls.length, 0);
-  const { token } = await h.call(preview);
+  const { token, kind } = await h.call({
+    action: 'preview',
+    id,
+    intent: { ...intent, rule: { ...rule, extra: true } },
+  });
+  assert.equal(kind, 'add');
   const confirm = { id, action: 'apply', token };
   assert.equal((await h.call({ ...confirm, id: 'local' })).error, 'stale');
   assert.deepEqual(await h.call({ ...confirm, intent: { kind: 'remove' } }), { ok: true });
   assert.equal((await h.call(confirm)).error, 'stale');
-  assert.deepEqual(h.calls.at(-1), { action: 'apply', revision: 'version', intent });
+  assert.deepEqual(h.tasks.at(-1), { action: 'apply', revision: 'version', intent });
 });

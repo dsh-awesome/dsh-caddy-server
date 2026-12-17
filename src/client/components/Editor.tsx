@@ -3,37 +3,41 @@ import {
   Button,
   Input,
   Modal,
+  IconFollowsystemOutlineRegular as Monitor,
   IconTerminalOutlineRegular as Terminal,
   IconWarningOutlineRegular as Warning,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import {
-  address,
-  validHost,
-  validPort,
-  type Intent,
-  type Preview,
-  type Rule,
-  type Device,
-  type Change,
-} from '../../shared';
-import { config, when } from '../lib/format';
+import { localDevice, type Intent, type Preview, type Rule, type Device, type Change } from '../../shared';
+import { address, server } from '../lib/format';
 import { request } from '../lib/request';
 import { errorText, text } from '../locale';
+import { Timestamp } from './Timestamp';
 
-export type Action =
-  | { kind: 'add' }
-  | { kind: 'edit' | 'remove'; rule: Rule }
-  | { kind: 'history'; change: Change; latest: boolean };
+export type Action = { kind: 'add' } | { kind: 'edit' | 'remove'; rule: Rule } | { kind: 'undo'; change: Change };
 
-function submitLabel(preview: Preview | undefined, history: Change | null) {
-  if (!preview) return history ? text.previewUndo : text.preview;
-  if (preview.kind === 'undo') return text.undo;
-  return preview.after ? text.apply : text.remove;
+function submitLabel(preview: Preview | undefined, past: Change | null) {
+  if (!preview) return past ? text.editor.previewUndo : text.editor.preview;
+  if (preview.kind === 'undo') return text.actions.undo;
+  return preview.after ? text.editor.apply : text.actions.remove;
 }
 
 function isPort(value: string) {
-  return /^[1-9]\d{0,4}$/.test(value) && validPort(+value);
+  return /^[1-9]\d{0,4}$/.test(value) && +value <= 65535;
+}
+
+// The same pattern manage.py enforces on the target.
+function validHost(value: string) {
+  return value.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value);
+}
+
+/** Marks every line of a configuration block as removed or added. */
+function prefixed(block: string, prefix: string) {
+  return block
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((line) => prefix + line)
+    .join('\n');
 }
 
 export function Editor({
@@ -48,7 +52,7 @@ export function Editor({
   saved: () => void;
 }) {
   const original = 'rule' in action ? action.rule : null;
-  const past = action.kind === 'history' ? action.change : null;
+  const past = action.kind === 'undo' ? action.change : null;
   const [host, setHost] = React.useState(original?.host ?? '');
   const [backend, setBackend] = React.useState(original?.port.toString() ?? '');
   const [https, setHttps] = React.useState(original?.https.toString() ?? '443');
@@ -58,17 +62,26 @@ export function Editor({
   const [advanced, setAdvanced] = React.useState(!!original && original.https !== 443);
   const name = host.trim().toLowerCase();
   const publicPort = https || '443';
-  const portError = !isPort(backend) ? text.invalidPort : backend === publicPort ? text.samePort : '';
+  const domainInvalid = !!name && !validHost(name);
+  const httpsInvalid = !isPort(publicPort);
+  const portError = !isPort(backend) ? text.editor.invalidPort : backend === publicPort ? text.editor.samePort : '';
   const valid =
-    validHost(name) &&
+    !!name &&
+    !domainInvalid &&
     !portError &&
-    isPort(publicPort) &&
+    !httpsInvalid &&
     (!original || +backend !== original.port || +publicPort !== original.https);
   const editing = action.kind === 'edit' || action.kind === 'add';
-  const title = preview ? text.preview : text[action.kind === 'history' ? action.change.kind : action.kind];
+  const title =
+    preview?.kind === 'undo'
+      ? text.editor.undoTitle
+      : preview?.kind === 'remove' || action.kind === 'remove'
+        ? text.editor.removeTitle
+        : preview
+          ? text.editor.preview
+          : text.actions[action.kind === 'undo' ? action.change.kind : action.kind];
   const id = device.id;
   const diff = preview ?? past;
-  const site = diff?.after ?? diff?.before;
 
   async function next() {
     if (busy) return;
@@ -81,7 +94,7 @@ export function Editor({
         return;
       }
       const intent: Intent =
-        action.kind === 'history'
+        action.kind === 'undo'
           ? { kind: 'undo', id: action.change.id }
           : action.kind === 'remove'
             ? { kind: 'remove', host: action.rule.host }
@@ -105,12 +118,24 @@ export function Editor({
 
   const footer = (
     <>
-      <Button variant="outline" size="md" onClick={back} disabled={busy}>
-        {preview ? text.back : text.cancel}
+      <Button
+        variant="outline"
+        size="md"
+        onClick={back}
+        disabled={busy}
+        data-modal-autofocus={editing ? undefined : ''}
+      >
+        {preview ? text.common.back : text.common.cancel}
       </Button>
-      {(action.kind !== 'history' || action.latest) && (
-        <Button variant="primary" size="md" onClick={next} disabled={busy || (!preview && editing && !valid)}>
-          {busy ? text.busy : submitLabel(preview, past)}
+      {(!past || past.undoable) && (
+        <Button
+          className={preview?.kind === 'remove' ? 'dsh-caddy-server-danger' : undefined}
+          variant="primary"
+          size="md"
+          onClick={next}
+          disabled={busy || (!preview && editing && !valid)}
+        >
+          {busy ? (preview ? text.editor.applying : text.editor.previewing) : submitLabel(preview, past)}
         </Button>
       )}
     </>
@@ -118,42 +143,50 @@ export function Editor({
   return (
     <Modal
       open
+      className="dsh-caddy-server-dialog"
       title={title}
       onClose={() => {
         if (!busy) close();
       }}
-      closeLabel={text.close}
+      closeLabel={text.common.close}
       footer={footer}
     >
-      <div className="cc-root cc-form">
-        <div className="cc-source">
-          <Terminal size={15} />
-          {device.address}
-          {site && <span>{address(site)}</span>}
+      <div className="dsh-caddy-server-root dsh-caddy-server-form">
+        <div className="dsh-caddy-server-source">
+          {device.id === localDevice ? <Monitor size={14} /> : <Terminal size={14} />}
+          <span className="dsh-caddy-server-choice-label">{server(device.address)}</span>
         </div>
         {diff ? (
           <>
-            <pre className="cc-code">
-              {diff.before && <span className="cc-minus">{config(diff.before, '− ')}</span>}
-              {diff.after && <span className="cc-plus">{config(diff.after, '+ ')}</span>}
+            <pre className="dsh-caddy-server-code">
+              {diff.blocks.before && (
+                <span className="dsh-caddy-server-minus">{prefixed(diff.blocks.before, '− ')}</span>
+              )}
+              {diff.blocks.after && <span className="dsh-caddy-server-plus">{prefixed(diff.blocks.after, '+ ')}</span>}
             </pre>
-            {preview ? (
-              <div className="cc-source">
-                <Warning size={15} />
-                {preview.after ? text.publish : text.unpublish}
+            {preview && !preview.after && (
+              <div className="dsh-caddy-server-source">
+                <Warning size={14} />
+                {text.editor.unpublish}
               </div>
-            ) : (
-              past && when(past.time)
             )}
+            {!preview && past && <Timestamp time={past.time} />}
           </>
         ) : action.kind === 'remove' ? (
-          <div>{address(action.rule)}</div>
+          <>
+            <div>{address(action.rule)}</div>
+            <div className="dsh-caddy-server-source">
+              <Warning size={14} />
+              {text.editor.unpublish}
+            </div>
+          </>
         ) : (
           <>
             <label>
-              {text.domain}
+              {text.editor.domain}
               <Input
-                autoFocus={!original}
+                data-modal-autofocus={original ? undefined : ''}
+                aria-invalid={domainInvalid}
                 value={host}
                 disabled={!!original || busy}
                 autoComplete="off"
@@ -161,12 +194,13 @@ export function Editor({
                 placeholder="app.example.com"
                 onChange={(e) => setHost(e.target.value)}
               />
-              {name && !validHost(name) && <small>{text.invalidDomain}</small>}
+              {domainInvalid && <small>{text.editor.invalidDomain}</small>}
             </label>
             <label>
-              {text.port}
+              {text.editor.port}
               <Input
-                autoFocus={!!original}
+                data-modal-autofocus={original ? '' : undefined}
+                aria-invalid={!!backend && !!portError}
                 disabled={busy}
                 inputMode="numeric"
                 value={backend}
@@ -175,21 +209,31 @@ export function Editor({
               />
               {backend && portError && <small>{portError}</small>}
             </label>
-            <details className="cc-detail" open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+            <details
+              className="dsh-caddy-server-detail"
+              open={advanced}
+              onToggle={(e) => setAdvanced(e.currentTarget.open)}
+            >
               <summary>
-                {text.advanced}
-                {publicPort !== '443' && !advanced && <span className="cc-muted"> HTTPS {publicPort}</span>}
+                {text.editor.advanced}
+                {publicPort !== '443' && !advanced && (
+                  <span className="dsh-caddy-server-muted">
+                    {' '}
+                    {text.sites.https} {publicPort}
+                  </span>
+                )}
               </summary>
               <label>
-                {text.https}
+                {text.editor.https}
                 <Input
                   disabled={busy}
+                  aria-invalid={httpsInvalid}
                   placeholder="443"
                   inputMode="numeric"
                   value={https}
                   onChange={(e) => setHttps(e.target.value)}
                 />
-                {!isPort(publicPort) && <small>{text.invalidPort}</small>}
+                {httpsInvalid && <small>{text.editor.invalidPort}</small>}
               </label>
             </details>
           </>

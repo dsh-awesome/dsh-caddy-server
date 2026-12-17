@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { apiPath, name, validHost, validPort, type Command, type Intent } from '../shared';
+import { apiPath, localDevice, name, type Command, type InstallJob, type Intent } from '../shared';
 import { check, Failure, run, type MultiServer } from './transport';
 
 export { name };
@@ -23,24 +23,30 @@ interface Context {
   };
 }
 
-function parseIntent(intent: Intent): Intent {
-  if (intent?.kind === 'remove') {
-    check(validHost(intent.host));
-    return { kind: 'remove', host: intent.host };
+// Forwards only the known fields. The target scripts validate the values.
+function pickIntent(intent: Intent): Intent {
+  switch (intent?.kind) {
+    case 'config':
+      return { kind: 'config', source: intent.source, revision: intent.revision };
+    case 'restore':
+      return { kind: 'restore', id: intent.id, revision: intent.revision };
+    case 'remove':
+      return { kind: 'remove', host: intent.host };
+    case 'undo':
+      return { kind: 'undo', id: intent.id };
+    case 'add':
+    case 'edit': {
+      const { host, port, https } = intent.rule ?? {};
+      return { kind: intent.kind, rule: { host, port, https } };
+    }
   }
-  if (intent?.kind === 'undo') {
-    check(typeof intent.id === 'string' && /^[0-9a-f]{32}$/.test(intent.id));
-    return { kind: 'undo', id: intent.id };
-  }
-  check(intent?.kind === 'add' || intent?.kind === 'edit');
-  const rule = intent.rule;
-  check(validHost(rule?.host) && validPort(rule.port) && validPort(rule.https) && rule.port !== rule.https);
-  return { kind: intent.kind, rule: { host: rule.host, port: rule.port, https: rule.https } };
+  throw new Failure('invalid');
 }
 
 export function apply(ctx: Context) {
   let bridge: MultiServer | undefined;
-  const pending = new Map<string, { id: string; expires: number; intent: Intent; revision: string }>();
+  const pending = new Map<string, { id: string; intent: Intent; revision: string }>();
+  const installations = new Map<string, InstallJob>();
 
   ctx.inject(['dshMultiServer'], (scope) => {
     scope.effect(() => {
@@ -48,37 +54,65 @@ export function apply(ctx: Context) {
       return () => {
         bridge = undefined;
         pending.clear();
+        installations.clear();
       };
     });
   });
 
+  // Package installation can outlive the settings page and the HTTP request.
+  function install(id: string) {
+    check(bridge && id !== localDevice, 'missing');
+    check(installations.get(id)?.state !== 'running', 'busy');
+    const job: InstallJob = { state: 'running' };
+    installations.set(id, job);
+    function finish(result: InstallJob) {
+      if (installations.get(id) !== job) return;
+      installations.set(id, result);
+      setTimeout(() => {
+        if (installations.get(id) === result) installations.delete(id);
+      }, 120_000).unref();
+    }
+    void run(bridge, id, { action: 'install' }, AbortSignal.timeout(600_000)).then(
+      (result) => finish(result.ok === true ? { state: 'done' } : { state: 'failed', error: 'installCheck' }),
+      (e) => finish({ state: 'failed', error: e instanceof Failure ? e.message : 'installFailed' }),
+    );
+    return job;
+  }
+
   async function handle(command: Command, signal: AbortSignal) {
     if (command?.action === 'devices') return { devices: bridge?.list() ?? [] };
-    check(command && typeof command.id === 'string' && command.id.length <= 120);
     const { id } = command;
     // Finish confirmed changes even if the browser closes.
     const stop =
-      command.action === 'apply' ? AbortSignal.timeout(55_000) : AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+      command.action === 'apply' || command.action === 'start'
+        ? AbortSignal.timeout(90_000)
+        : AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
     switch (command.action) {
-      case 'read':
-        check(['sites', 'certificates', 'changes', 'logs'].includes(command.section));
-        return run(bridge, id, { action: 'read', section: command.section }, stop);
+      case 'install':
+        return install(id);
+      case 'start':
+        check(installations.get(id)?.state !== 'running', 'busy');
+        return run(bridge, id, { action: 'start' }, stop);
+      case 'file':
+        return run(bridge, id, { action: 'file' }, stop);
+      case 'read': {
+        const installation = installations.get(id);
+        const snapshot = await run(bridge, id, { action: 'read', section: command.section }, stop);
+        return { ...snapshot, installation };
+      }
       case 'preview': {
-        const intent = parseIntent(command.intent);
+        const intent = pickIntent(command.intent);
         const result = await run(bridge, id, { action: 'preview', intent }, stop);
-        check(typeof result.revision === 'string', 'unavailable');
-        const token = randomUUID();
-        const now = Date.now();
-        for (const [key, draft] of pending) {
-          if (draft.expires <= now) pending.delete(key);
-        }
         check(pending.size < 64, 'limit');
-        pending.set(token, { id, expires: now + 120_000, intent, revision: result.revision });
+        const token = randomUUID();
+        pending.set(token, { id, intent, revision: result.revision });
+        // A preview may contain credentials, so it expires even when no further requests arrive.
+        setTimeout(() => pending.delete(token), 120_000).unref();
         return { ...result.change, token };
       }
       case 'apply': {
         const draft = pending.get(command.token);
-        check(draft && draft.id === id && draft.expires > Date.now(), 'stale');
+        check(draft && draft.id === id, 'stale');
         pending.delete(command.token);
         return run(bridge, id, { action: 'apply', intent: draft.intent, revision: draft.revision }, stop);
       }
@@ -94,16 +128,13 @@ export function apply(ctx: Context) {
     async fetch(request) {
       const headers = { 'Cache-Control': 'no-store' };
       if (
-        request.method !== 'POST' ||
         request.headers.get('x-dsh-caddy') !== '1' ||
         request.headers.get('content-type')?.split(';')[0] !== 'application/json'
       ) {
         return new Response(null, { status: 415 });
       }
       try {
-        const body = await request.text();
-        check(Buffer.byteLength(body) <= 4096, 'limit');
-        const value = await handle(JSON.parse(body), request.signal);
+        const value = await handle(JSON.parse(await request.text()), request.signal);
         return Response.json(value, { headers });
       } catch (err) {
         const code = err instanceof Failure ? err.message : err instanceof SyntaxError ? 'invalid' : 'unavailable';

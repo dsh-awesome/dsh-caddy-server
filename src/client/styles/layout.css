@@ -1,74 +1,105 @@
-.cc-logo {
-  display: inline-block;
+/* A block glyph, like the host's panel icons: an inline box would sit on the row's text baseline. */
+.dsh-caddy-server-logo {
+  display: block;
   flex: none;
-  background-color: var(--dsw-alias-label-primary);
-  background-color: light-dark(#000, #fff);
+  background-color: currentColor;
   mask-size: contain;
   mask-position: center;
   mask-repeat: no-repeat;
 }
 
-.cc-root {
-  --cc-ink: var(--dsw-alias-label-primary);
-  --cc-sub: var(--dsw-alias-label-secondary);
-  --cc-faint: var(--dsw-alias-label-tertiary);
-  --cc-soft: var(--dsw-alias-interactive-bg-hover);
-  --cc-border: var(--dsw-alias-border-l2);
+.dsh-caddy-server-root {
   font: var(--dsw-font-s-14);
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  color: var(--cc-ink);
+  gap: 16px;
+  color: var(--dsw-alias-label-primary);
 }
 
-section.cc-root {
-  padding-block: 8px;
-  min-height: 100%;
+/* The column, insets and title step of the host's own main pages (Plugins, Tasks). */
+.dsh-caddy-server-page {
   box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 0 clamp(24px, 4vw, 48px) 48px;
+}
+
+@media (max-width: 767px) {
+  .dsh-caddy-server-page {
+    padding-inline: 20px;
+  }
+}
+
+.dsh-caddy-server-page > .dsh-caddy-server-root {
+  max-width: 960px;
+  margin: 0 auto;
   container-type: inline-size;
 }
 
-.cc-root * {
+.dsh-caddy-server-head {
+  padding-top: 28px;
+}
+
+/* The macOS window strip sits over the top of the main panel; the header clears it and drags the window. */
+html[data-platform='darwin'] .dsh-caddy-server-head {
+  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+}
+
+/* Header icon buttons align their glyphs, not their 28px hover fills, with the column edges. */
+.dsh-caddy-server-head > .dsh-caddy-server-icon:first-child {
+  margin-inline-start: -5px;
+}
+
+.dsh-caddy-server-head > .dsh-caddy-server-icon:last-child,
+.dsh-caddy-server-head > .dsh-caddy-server-hint:last-child,
+.dsh-caddy-server-head > :last-child > .dsh-caddy-server-icon:only-child,
+.dsh-caddy-server-head .dsh-caddy-server-actions {
+  margin-inline-end: -6px;
+}
+
+.dsh-caddy-server-root * {
   box-sizing: border-box;
 }
 
-.cc-root :where(h2, h3, pre) {
+.dsh-caddy-server-root :where(h1, h3, pre) {
   margin: 0;
 }
 
-.cc-root h2 {
-  font-size: 18px;
-  line-height: 28px;
-  font-weight: 550;
+.dsh-caddy-server-root h1 {
+  font: var(--dsw-font-l-20);
+  white-space: nowrap;
+}
+
+.dsh-caddy-server-line > h1 {
   flex: 1;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cc-root h3 {
-  font-size: 14px;
-  font-weight: 550;
-  margin-bottom: 6px;
+.dsh-caddy-server-root h3 {
+  font: var(--dsw-font-s-strong-14);
+  margin-bottom: 12px;
 }
 
-.cc-root svg {
+.dsh-caddy-server-root svg {
   flex-shrink: 0;
 }
 
-.cc-line,
-.cc-info,
-.cc-status,
-.cc-row,
-.cc-select,
-.cc-source,
-.cc-caption {
+.dsh-caddy-server-line,
+.dsh-caddy-server-info,
+.dsh-caddy-server-row,
+.dsh-caddy-server-feedback,
+.dsh-caddy-server-source {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.cc-root :where(button.cc-select, button.cc-row),
-.cc-filter button {
+.dsh-caddy-server-root :where(button.dsh-caddy-server-row) {
   appearance: none;
   background: transparent;
   border: 0;
@@ -78,376 +109,580 @@ section.cc-root {
   padding: 0;
 }
 
-.cc-line {
+.dsh-caddy-server-line {
   min-height: 28px;
 }
 
-.cc-root .cc-head {
-  gap: 10px;
-  min-height: 30px;
+.dsh-caddy-server-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: help;
 }
 
-.cc-root .cc-head h2 {
+.dsh-caddy-server-hint[data-tone='warning'] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.dsh-caddy-server-hint:focus-visible,
+.dsh-caddy-server-service-hint:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.dsh-caddy-server-top {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dsh-caddy-server-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+.dsh-caddy-server-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: none;
 }
 
-.cc-root button.cc-select {
-  border-radius: 8px;
-  padding: 5px 7px;
-  margin-left: auto;
-  max-width: 45%;
+.dsh-caddy-server-device {
+  margin-inline-start: auto;
   min-width: 0;
-  gap: 7px;
-  font-size: 13px;
-  line-height: 20px;
 }
 
-.cc-head > .cc-status {
+/* The picker's 7px inset would pull its chevron in from the column edge. */
+.dsh-caddy-server-top div.dsh-caddy-server-device {
+  margin-inline-end: -7px;
+}
+
+.dsh-caddy-server-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
   margin-inline-start: auto;
 }
 
-.cc-head > .cc-status,
-.cc-select > span:nth-child(2) {
+.dsh-caddy-server-root .dsh-caddy-server-icon {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-icon[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-select {
+  display: inline-flex;
+  max-width: 100%;
   min-width: 0;
+  align-items: center;
+  gap: 8px;
+  font: var(--dsw-font-xs-13);
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-md);
+  padding-inline: 12px;
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-select[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-device .dsh-caddy-server-select {
+  gap: 7px;
+  padding-inline: 7px;
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .dsh-caddy-server-root .dsh-caddy-server-select:hover {
+    background: var(--dsw-alias-interactive-bg-active);
+  }
+
+  .dsh-caddy-server-root .dsh-caddy-server-device .dsh-caddy-server-select:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.dsh-caddy-server-choice-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cc-head > :last-child:not(.cc-select, .cc-status) {
-  flex-shrink: 0;
-  white-space: nowrap;
+.dsh-caddy-server-root .dsh-caddy-server-start {
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
 }
 
-.cc-tools {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-
-.cc-tools .cc-tabs {
+.dsh-caddy-server-editor-heading {
   flex: 1;
   min-width: 0;
-  grid-auto-columns: minmax(0, 1fr);
 }
 
-.cc-tabs button {
-  min-width: 0;
-  padding-inline: 0;
+.dsh-caddy-server-editor-heading > h1 {
+  flex: none;
 }
 
-.cc-tools .cc-filter {
-  min-width: 0;
-  flex: 0 0 34%;
-}
-
-.cc-tools .cc-search-toggle {
-  display: none;
-}
-
-.cc-select svg:last-child,
-.cc-arrow {
-  color: var(--cc-faint);
-}
-
-.cc-version,
-.cc-muted,
-.cc-source {
-  font-size: 12px;
-  color: var(--cc-faint);
-}
-
-.cc-source {
+.dsh-caddy-server-feedback {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
   overflow-wrap: anywhere;
 }
 
-.cc-status {
-  gap: 7px;
-  font-size: 12px;
-  color: var(--cc-sub);
-  white-space: nowrap;
+.dsh-caddy-server-root [role='alert'],
+.dsh-caddy-server-root .dsh-caddy-server-error {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font: var(--dsw-font-xxs-12);
+  overflow-wrap: anywhere;
 }
 
-.cc-filter {
-  position: relative;
+.dsh-caddy-server-plugin {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.cc-filter button {
+.dsh-caddy-server-plugin > p {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-caddy-server-alert {
   display: flex;
-  position: absolute;
-  right: 10px;
-  color: var(--cc-faint);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  text-align: start;
 }
 
-.cc-filter > span {
+.dsh-caddy-server-alert > svg {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-alert > p {
   flex: 1;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-caddy-server-danger {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-caddy-server-select svg:last-child,
+.dsh-caddy-server-arrow {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-caddy-server-version,
+.dsh-caddy-server-muted,
+.dsh-caddy-server-source {
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-caddy-server-source {
   min-width: 0;
 }
 
-.cc-filter input {
-  font-size: 13px;
+.dsh-caddy-server-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
 }
 
-.cc-filter:has(button) input {
-  padding-inline-end: 22px;
+/* Input has no sizing props, so the filter sizes its wrapper span and native field directly. */
+.dsh-caddy-server-filter > span {
+  width: 100%;
 }
 
-.cc-form details {
+.dsh-caddy-server-filter input {
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-caddy-server-form details {
   margin-top: -5px;
 }
 
-.cc-form details label {
+.dsh-caddy-server-form details label {
   margin-top: 10px;
 }
 
-.cc-root .cc-list {
-  margin-top: -9px;
-  flex: 1;
+/* Lists are borderless like the host's main pages; only the detail properties sit in a card. */
+.dsh-caddy-server-group {
+  min-width: 0;
+  padding-inline: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl);
 }
 
-.cc-root .cc-row {
+.dsh-caddy-server-root .dsh-caddy-server-row {
   position: relative;
   width: calc(100% + 16px);
   margin-inline: -8px;
-  text-align: left;
-  padding: 13px 8px;
-  line-height: 20px;
+  text-align: start;
+  padding: 14px 8px;
   gap: 12px;
-  border-radius: 10px;
+  border-radius: var(--dsw-radius-lg);
   min-height: 60px;
 }
 
-.cc-row + .cc-row:before {
+.dsh-caddy-server-row + .dsh-caddy-server-row::before {
   content: '';
   position: absolute;
-  height: 1px;
+  height: 0.5px;
   top: 0;
-  left: 8px;
-  right: 8px;
-  background: var(--cc-border);
+  inset-inline: 8px;
+  background: var(--dsw-alias-border-l2);
 }
 
-.cc-root button:is(.cc-select, .cc-row):hover,
-.cc-detail summary:hover {
-  background: var(--cc-soft);
+@media (hover: hover) {
+  .dsh-caddy-server-root button.dsh-caddy-server-row:hover,
+  .dsh-caddy-server-detail summary:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .dsh-caddy-server-root button.dsh-caddy-server-row:hover::before,
+  .dsh-caddy-server-row:hover + .dsh-caddy-server-row::before {
+    opacity: 0;
+  }
 }
 
-.cc-root button.cc-row:hover:before,
-.cc-row:hover + .cc-row:before {
-  opacity: 0;
-}
-
-.cc-blank {
+.dsh-caddy-server-blank {
   min-height: 270px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   align-items: center;
   justify-content: center;
-  color: var(--cc-sub);
+  color: var(--dsw-alias-label-secondary);
 }
 
-.cc-blank > svg {
-  color: var(--cc-faint);
+.dsh-caddy-server-blank > :is(svg, .dsh-caddy-server-logo) {
+  color: var(--dsw-alias-label-tertiary);
 }
 
-.cc-body {
+.dsh-caddy-server-service-hint {
+  display: inline-flex;
+  border-radius: var(--dsw-radius-sm);
+  cursor: help;
+}
+
+/* Keep the tooltip anchor reachable on browsers that suppress events on disabled buttons. */
+.dsh-caddy-server-service-hint > button {
+  pointer-events: none;
+}
+
+.dsh-caddy-server-body {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   flex: 1;
   min-width: 0;
 }
 
-.cc-name {
-  font-weight: 500;
+.dsh-caddy-server-name {
+  font: var(--dsw-font-s-14);
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.cc-symbol,
-.cc-arrow {
+.dsh-caddy-server-symbol,
+.dsh-caddy-server-arrow {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.cc-symbol {
-  color: var(--cc-sub);
-  width: 23px;
+.dsh-caddy-server-symbol {
+  color: var(--dsw-alias-label-secondary);
+  width: 20px;
 }
 
-.cc-caption {
-  color: var(--cc-faint);
+.dsh-caddy-server-caption {
+  display: flex;
+  align-items: center;
+  color: var(--dsw-alias-label-tertiary);
   gap: 6px;
-  font-size: 12px;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-  flex-wrap: wrap;
+  font: var(--dsw-font-xxs-12);
+  min-width: 0;
+  white-space: nowrap;
 }
 
-.cc-root .cc-row.cc-event {
+.dsh-caddy-server-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-row.dsh-caddy-server-event {
   min-height: 42px;
   padding-block: 10px;
   white-space: nowrap;
 }
 
-.cc-event .cc-symbol {
+.dsh-caddy-server-event .dsh-caddy-server-symbol {
   flex: 0 0 44px;
   font-variant-numeric: tabular-nums;
 }
 
-.cc-event .cc-symbol > * {
+.dsh-caddy-server-event .dsh-caddy-server-symbol > * {
   width: 100%;
   justify-content: center;
   text-align: center;
 }
 
-.cc-event .cc-body {
+.dsh-caddy-server-event .dsh-caddy-server-body {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.cc-event .cc-caption {
+.dsh-caddy-server-event .dsh-caddy-server-caption {
   flex: none;
   flex-wrap: nowrap;
-  color: var(--cc-sub);
+  color: var(--dsw-alias-label-secondary);
 }
 
-.cc-time {
+.dsh-caddy-server-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 
-.cc-properties {
+.dsh-caddy-server-properties {
   display: grid;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--cc-border);
-  gap: 6px;
+  padding-block: 2px;
 }
 
-.cc-info {
+.dsh-caddy-server-info {
   justify-content: space-between;
-  min-height: 32px;
+  min-height: 52px;
+  padding-block: 10px;
 }
 
-.cc-info > span:first-child {
+.dsh-caddy-server-info + .dsh-caddy-server-info,
+.dsh-caddy-server-properties .dsh-caddy-server-detail {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.dsh-caddy-server-properties .dsh-caddy-server-detail {
+  padding-block: 10px;
+}
+
+.dsh-caddy-server-info > span:first-child {
   flex-shrink: 0;
-  color: var(--cc-sub);
+  color: var(--dsw-alias-label-secondary);
 }
 
-.cc-info > span:last-child {
+.dsh-caddy-server-info > span:last-child {
+  min-width: 0;
   text-align: right;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cc-detail {
-  margin-top: 6px;
-}
-
-.cc-detail summary {
+.dsh-caddy-server-detail summary {
   cursor: pointer;
-  color: var(--cc-sub);
-  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
   padding: 5px 0;
   border-radius: 6px;
 }
 
-.cc-code {
-  border-radius: 10px;
-  background: var(--cc-soft);
-  color: var(--cc-ink);
+.dsh-caddy-server-code {
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
   padding: 14px 16px;
-  font:
-    12px/1.85 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  font: 12px/1.85 var(--ds-font-family-code);
+  /* Configuration keeps its own line structure; long lines scroll instead of breaking an address. */
+  white-space: pre;
+  tab-size: 4;
+  overflow-x: auto;
 }
 
-.cc-minus,
-.cc-plus {
+/* The doubled class outranks the host Modal's fixed 380px width; configuration lines need the extra room. */
+.dsh-caddy-server-dialog.dsh-caddy-server-dialog {
+  width: min(460px, 100%);
+}
+
+.dsh-caddy-server-minus,
+.dsh-caddy-server-plus {
   display: block;
   color: var(--dsw-alias-state-error-primary);
 }
 
-.cc-plus {
+.dsh-caddy-server-plus {
   color: var(--dsw-alias-state-success-primary);
 }
 
-.cc-form label {
+.dsh-caddy-server-form label {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  font-size: 13px;
-  font-weight: 500;
+  font: var(--dsw-font-xs-strong-13);
 }
 
-.cc-form label input {
+.dsh-caddy-server-form label input {
   font-weight: 400;
   width: 100%;
 }
 
-.cc-form small {
+.dsh-caddy-server-form small {
   color: var(--dsw-alias-state-error-primary);
-  font-size: 12px;
-  font-weight: 400;
+  font: var(--dsw-font-xxs-12);
 }
 
-.cc-picker {
-  gap: 0;
-}
-
-@container (max-width:479px) {
-  .cc-tools {
-    gap: 8px;
-  }
-  .cc-tools .cc-filter {
-    display: none;
-  }
-  .cc-tools .cc-search-toggle {
-    display: flex;
-  }
-  .cc-tools[data-searching='true'] .cc-tabs {
-    display: none;
-  }
-  .cc-tools[data-searching='true'] .cc-filter {
-    display: flex;
-    flex: 1;
-  }
-  .cc-root .cc-head {
-    gap: 6px;
-  }
-}
-
-@container (max-width:320px) {
-  .cc-tools .cc-tabs button {
-    font-size: 12px;
-  }
+/* Input has no invalid state; its wrapper span draws the border. */
+.dsh-caddy-server-form label > span:has(input[aria-invalid='true']) {
+  border-color: var(--dsw-alias-state-error-primary);
 }
 
 @container (max-width:400px) {
-  .cc-root .cc-row {
+  .dsh-caddy-server-root .dsh-caddy-server-row {
     gap: 6px;
   }
-  .cc-root .cc-list .cc-row:not(.cc-event) .cc-symbol,
-  .cc-version {
+  .dsh-caddy-server-root
+    .dsh-caddy-server-list
+    .dsh-caddy-server-row:not(.dsh-caddy-server-event)
+    .dsh-caddy-server-symbol {
     display: none;
   }
-  .cc-name {
-    font-size: 13px;
+  .dsh-caddy-server-group {
+    padding-inline: 10px;
   }
-  .cc-status {
+  .dsh-caddy-server-name {
+    font: var(--dsw-font-xs-13);
+  }
+  .dsh-caddy-server-status {
     gap: 4px;
-    font-size: 11px;
+    font: var(--dsw-font-xxxs-11);
   }
-  .cc-caption {
-    font-size: 11px;
+  .dsh-caddy-server-caption {
+    font: var(--dsw-font-xxxs-11);
+  }
+}
+
+.dsh-caddy-server-file > span {
+  display: inline;
+}
+
+.dsh-caddy-server-confirm {
+  justify-content: flex-end;
+}
+
+.dsh-caddy-server-confirm > :is(.dsh-caddy-server-feedback, .dsh-caddy-server-error) {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-caddy-server-confirm > button {
+  flex: none;
+}
+
+.dsh-caddy-server-root .dsh-caddy-server-file {
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  width: 100%;
+  min-height: 240px;
+  height: 46vh;
+  resize: vertical;
+  overflow: auto;
+  line-height: 1.6;
+  font-size: 13px;
+}
+
+.dsh-caddy-server-root textarea.dsh-caddy-server-file:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.dsh-caddy-server-root textarea.dsh-caddy-server-file[aria-invalid='true'] {
+  border-color: var(--dsw-alias-state-error-primary);
+  outline-color: var(--dsw-alias-state-error-primary);
+  outline-offset: -2px;
+}
+
+/* Smaller text makes mobile browsers zoom into the field. */
+@media (pointer: coarse) {
+  .dsh-caddy-server-filter input,
+  .dsh-caddy-server-root textarea.dsh-caddy-server-file {
+    font-size: 16px;
+  }
+}
+
+/*
+ * Below this width the toolbar and the server picker share a row, and the tabs take a full row of their own.
+ * The two-row header needs 440px. The column is 915px in a 1280px window beside the sidebar, 438px in a 768px
+ * one, and 345px on a 390px phone.
+ */
+@container (max-width:480px) {
+  .dsh-caddy-server-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'heading heading' 'device actions' 'tabs tabs';
+    align-items: center;
+    gap: 12px;
+  }
+  .dsh-caddy-server-top > .dsh-caddy-server-bar {
+    display: contents;
+  }
+  .dsh-caddy-server-heading {
+    grid-area: heading;
+    min-height: 28px;
+  }
+  /* The picker's 7px padding would indent the status dot past the title; pull the whole picker back. */
+  .dsh-caddy-server-top .dsh-caddy-server-device {
+    grid-area: device;
+    justify-self: start;
+    margin: 0 0 0 -7px;
+    max-width: calc(100% + 7px);
+  }
+  .dsh-caddy-server-actions {
+    grid-area: actions;
+  }
+  .dsh-caddy-server-top .dsh-caddy-server-tabs {
+    grid-area: tabs;
+    width: 100%;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  /* SegmentedControl gives every segment the widest label plus 16px padding; four tabs need less to fit a narrow column. */
+  .dsh-caddy-server-top .dsh-caddy-server-tabs button {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+}
+
+@container (max-width:380px) {
+  .dsh-caddy-server-top .dsh-caddy-server-tabs button {
+    font: var(--dsw-font-xxs-12);
   }
 }

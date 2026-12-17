@@ -1,8 +1,8 @@
 {
   "name": "@dsh-awesome/dsh-caddy-server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "icon": "./icon.png",
-  "description": "Manage Caddy sites on this device and over SSH.",
+  "description": "Manage Caddy sites on this computer and over SSH.",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -36,7 +36,8 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-plugin-manager"
       ]

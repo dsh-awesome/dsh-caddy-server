@@ -1,7 +1,7 @@
 import { apiPath, type Command } from '../../shared';
 
 export async function request<T>(command: Command, stop?: AbortSignal): Promise<T> {
-  const timeout = AbortSignal.timeout(command.action === 'apply' ? 60_000 : 30_000);
+  const timeout = AbortSignal.timeout(command.action === 'apply' || command.action === 'start' ? 95_000 : 30_000);
   try {
     const response = await fetch(new URL(apiPath.slice(1), document.baseURI), {
       method: 'POST',
