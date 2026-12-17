@@ -11,7 +11,6 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 function setup(reply) {
   const requests = [];
   const slots = new Map();
-  const panels = [];
   const timers = new Map();
   const instances = new Map();
   let instance,
@@ -74,7 +73,6 @@ function setup(reply) {
         if (slot.name === 'main') view = component;
       },
     },
-    layout: { selectPanel: (id) => panels.push(id) },
   });
 
   function expand(node, path) {
@@ -121,9 +119,7 @@ function setup(reply) {
   return {
     requests,
     slots,
-    panels,
     settle,
-    render: (component, props) => (tree = expand(react.createElement(component, props), 'render')),
     text: () => all().map(textOf).join('|'),
     find: (match) => all().find(match),
     // Finds the clickable element labelled by its text or accessible name.
@@ -172,18 +168,12 @@ test('requests resolve against the document base and carry the plugin header', a
   assert.deepEqual(request.body, { action: 'devices' });
 });
 
-test('the manager opens from the sidebar and the plugin page links to it', async () => {
+test('the manager opens from the sidebar', async () => {
   const env = setup(() => undefined);
-  assert.deepEqual([...env.slots.keys()].sort(), ['main', 'plugins.bundle.config', 'sidebar.panellist']);
+  assert.deepEqual([...env.slots.keys()].sort(), ['main', 'sidebar.panellist']);
   const { slot } = env.slots.get('sidebar.panellist');
   assert.equal(slot.id, env.slots.get('main').slot.key);
   assert.equal(slot.label(), 'Caddy Manager');
-  assert.equal(env.slots.get('plugins.bundle.config').slot.key, '@dsh-awesome/dsh-caddy-server');
-  const config = env.slots.get('plugins.bundle.config').component;
-  assert.deepEqual(env.render(config, { view: 'summary' }), []);
-  env.render(config, { view: 'page' });
-  env.button('Open').props.onClick();
-  assert.deepEqual(env.panels, ['dsh-caddy-server']);
 });
 
 test('site rows show their target and speak up only for a certificate about to expire', async () => {

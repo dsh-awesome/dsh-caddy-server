@@ -16,10 +16,8 @@ import type {
 
 const zh = {
   title: zhMeta.title,
-  pluginPage: `站点、证书和日志在侧边栏的“${zhMeta.title}”中查看`,
 
   common: {
-    open: '打开',
     loading: '加载中…',
     retry: '重试',
     cancel: '取消',
@@ -213,10 +211,8 @@ const zh = {
 
 const en: typeof zh = {
   title: enMeta.title,
-  pluginPage: `Sites, certificates and logs are in ${enMeta.title} in the sidebar`,
 
   common: {
-    open: 'Open',
     loading: 'Loading…',
     retry: 'Retry',
     cancel: 'Cancel',

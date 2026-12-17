@@ -69,6 +69,6 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   export const IconChevronLeftOutlineMedium: Icon;
   export const IconListPenOutlineRegular: Icon;
   export const IconEditOutlineRegular: Icon;
-  export const PermissionIconReadOnlyRegular: Icon;
+  export const IconEyeOutlineRegular: Icon;
   export const IconChevronRightOutlineRegular: Icon;
 }

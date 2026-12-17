@@ -1,7 +1,7 @@
 import * as React from 'react';
 import {
   Tooltip,
-  PermissionIconReadOnlyRegular as Locked,
+  IconEyeOutlineRegular as ViewOnly,
   IconWarningOutlineRegular as Warning,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
@@ -13,7 +13,7 @@ const access: (ReadOnlyReason | null)[] = ['permission', 'service', 'limit'];
 
 export function ReadOnlyHint({ reason }: { reason: ReadOnlyReason | null }) {
   const hint = text.access.reason[reason ?? 'unavailable'];
-  const Icon = access.includes(reason) ? Locked : Warning;
+  const Icon = access.includes(reason) ? ViewOnly : Warning;
   return (
     <Tooltip label={`${text.access.label}\n${hint}`} side="top" delayMs={300} portal>
       <span

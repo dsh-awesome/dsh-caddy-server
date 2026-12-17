@@ -367,8 +367,9 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 
+  /* Only a clickable row fills on hover, so only it hides the dividers on both of its edges. */
   .dsh-caddy-server-root button.dsh-caddy-server-row:hover::before,
-  .dsh-caddy-server-row:hover + .dsh-caddy-server-row::before {
+  .dsh-caddy-server-root button.dsh-caddy-server-row:hover + .dsh-caddy-server-row::before {
     opacity: 0;
   }
 }
