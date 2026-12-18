@@ -1,6 +1,6 @@
 {
   "name": "@dsh-awesome/dsh-caddy-server",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "icon": "./icon.png",
   "description": "Manage Caddy sites on this computer and over SSH.",
   "private": true,

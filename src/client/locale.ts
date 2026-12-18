@@ -67,7 +67,7 @@ const zh = {
     action: '安装 Caddy',
     title: '安装 Caddy？',
     description:
-      '服务器将从 GitHub 下载并校验一键部署脚本，仅安装 Caddy 并设为开机自启。已有配置会备份并沿用，启动后原站点可能对外开放。没有配置时，默认站点使用 80 端口。',
+      '服务器会从 GitHub 下载并校验一键部署脚本，只安装 Caddy 并设置开机自启。已有配置会备份并沿用，原站点可能随服务启动对外开放，未配置时默认站点使用 80 端口。',
     pending: '安装中…',
     running: '正在安装 Caddy…',
     blocked: {
@@ -80,7 +80,7 @@ const zh = {
   start: {
     action: '启动 Caddy',
     title: '启动 Caddy？',
-    description: '将先校验 Caddyfile，校验通过后启动服务。配置中的站点可能对外开放。',
+    description: 'Caddyfile 校验通过后会启动服务，配置中的站点可能对外开放。',
     pending: '启动中…',
   },
 

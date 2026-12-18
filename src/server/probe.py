@@ -131,8 +131,10 @@ def certificate(site):
         pass
 
 
-def recent():
+def recent(domain=None, strict=False):
     data = command("journalctl", "-u", "caddy", "-o", "cat", "--no-pager", "-n", "100", timeout=3)
+    if strict:
+        require(data is not None, "unavailable")
     logs = []
     for line in reversed((data or "").splitlines()):
         try:
@@ -143,6 +145,8 @@ def recent():
             host = req.get("host") or event.get("identifier") or ""
             if not isinstance(host, str) or not re.fullmatch(r"[\w.*:\-]{0,260}", host):
                 host = ""
+            if domain and re.sub(r":\d+$", "", host).lower() != domain:
+                continue
             level = event.get("level")
             status = event.get("status")
             code = "tls" if str(event.get("logger", "")).startswith("tls") else "event"
@@ -151,6 +155,13 @@ def recent():
             item = {"time": int(float(event["ts"])), "host": host, "code": code}
             if isinstance(status, int) and 100 <= status <= 599:
                 item["status"] = status
+            # A journal message may contain a URL, credentials or a request body.
+            detail = str(event.get("error") or event.get("msg") or "").lower()
+            for reason in ("connection refused", "connection reset", "no such host", "timeout",
+                           "certificate has expired", "tls handshake", "permission denied"):
+                if reason in detail:
+                    item["reason"] = reason
+                    break
             logs.append(item)
             if len(logs) == 25:
                 break
@@ -183,7 +194,9 @@ def install_blocker():
         return "installConflict"
 
 
-def snapshot(section):
+def snapshot(section, domain=None, summary=False):
+    if summary and section == "logs":
+        return dict(logs=recent(domain, strict=True))
     version = (command("caddy", "version") or "").split()
     config = runtime()
     live = config is not None
@@ -191,6 +204,8 @@ def snapshot(section):
         config = adapt(CADDY)
     state = "running" if live else "file" if config else "stopped" if version else "absent"
     sites = sites_of(config or {})
+    if domain:
+        sites = [site for site in sites if site["host"].lower() == domain]
     changes = []
     file_reason = "unavailable"
     if version:
@@ -199,7 +214,7 @@ def snapshot(section):
             file_reason = write_blocker(config if live else None)
         except (OSError, ValueError):
             pass
-    if file_reason is None:
+    if file_reason is None and not summary:
         try:
             source = read_source(CADDY)
             rules = site_rules(source, sites)
@@ -214,8 +229,16 @@ def snapshot(section):
         except (Error, OSError, ValueError):
             file_reason = "unavailable"
     if section == "certificates" and live:
+        if summary:
+            sites = [site for site in sites if site["https"] != 80 and "*" not in site["host"]][:48]
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(certificate, sites[:48]))
+    if summary:
+        if section == "certificates":
+            require(live, "endpoint")
+            return dict(sites=[dict(host=s["host"], https=s["https"], certificate=s.get("certificate")) for s in sites])
+        return dict(version=version[0][:48] if version else "", state=state, fileReason=file_reason,
+                    writable=file_reason is None)
     return dict(version=version[0][:48] if version else "", state=state,
                 installBlocker=install_blocker() if state == "absent" else None,
                 start=start_status() if version and not live else None,
@@ -226,7 +249,7 @@ def snapshot(section):
 def main(request):
     try:
         if request["action"] == "read":
-            result = snapshot(request["section"])
+            result = snapshot(request["section"], request.get("host"), request.get("summary", False))
         elif request["action"] == "install":
             result = install_caddy()
         elif request["action"] == "start":

@@ -37,6 +37,32 @@ def command(*args, **kwargs):
 assert recent() == [dict(host=host, time=42, code="error", status=502)]
 `));
 
+test('domain filters apply before log and certificate limits and diagnostics omit private data', () =>
+  check(String.raw`
+domain = "app.example.org"
+rows = [dict(ts=1, level="error", request=dict(host=domain.upper()+":443", uri="/?private"),
+             error="dial backend: connection refused: private", status=502)]
+rows.extend(dict(ts=ts, request=dict(host="other.test")) for ts in range(2, 56))
+def command(*args, **kwargs):
+    if args[0] == "journalctl":
+        return "\n".join(map(json.dumps, rows))
+    if args[0] == "caddy":
+        return "v2.10.0"
+assert len(recent()) == 25
+assert snapshot("logs", domain, True) == {"logs": [dict(time=1, host=domain.upper()+":443", code="error",
+                                                        status=502, reason="connection refused")]}
+runtime = lambda: {"apps": {}}
+sites_of = lambda _: [dict(host=f"host{i}.test", https=443) for i in range(49)] + [
+    dict(host=domain, https=443, target="private"), dict(host=domain, https=80)]
+write_blocker = lambda _: None
+def certificate(site):
+    assert site["host"] == domain
+    site["certificate"] = dict(issuer="CA", expires=9876)
+assert snapshot("certificates", domain, True) == {"sites": [dict(host=domain, https=443,
+                                                             certificate=dict(issuer="CA", expires=9876))]}
+assert snapshot("status", None, True) == dict(state="running", version="v2.10.0", writable=True, fileReason=None)
+`));
+
 test('one parser reads every site block, keeping what the form cannot edit as written', () =>
   check(readFileSync(new URL('parser.py', import.meta.url), 'utf8')));
 

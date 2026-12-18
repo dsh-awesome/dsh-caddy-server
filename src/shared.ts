@@ -154,6 +154,7 @@ export interface LogEntry {
   host: string;
   code: 'event' | 'tls' | 'warn' | 'error';
   status?: number;
+  reason?: string;
 }
 
 export type InstallBlocker = 'installUnsupported' | 'installPermission' | 'installConflict';

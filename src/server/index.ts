@@ -10,27 +10,12 @@ import {
   type Intent,
   type SiteSpec,
 } from '../shared';
+import type { Context } from './context';
+import { registerCaddy } from './tools';
 import { check, Failure, run, type MultiServer } from './transport';
 
 export { name };
-export const inject = ['connection'];
-
-interface Context {
-  inject(
-    keys: string[],
-    register: (scope: { dshMultiServer: MultiServer; effect(fn: () => () => void): void }) => void,
-  ): void;
-  connection: {
-    fetch: {
-      register(route: {
-        path: string;
-        methods: string[];
-        requestBody: 'buffered';
-        fetch(request: Request): Promise<Response>;
-      }): void;
-    };
-  };
-}
+export const inject = ['connection', 'tools'];
 
 // Forwards only the known fields. The target scripts validate the values.
 function pickIntent(intent: Intent): Intent {
@@ -171,7 +156,8 @@ export function apply(ctx: Context) {
         const result = await run(bridge, id, { action: 'preview', intent }, stop);
         check(pending.size < 64, 'limit');
         const token = randomUUID();
-        pending.set(token, { id, intent: result.intent ?? intent, revision: result.revision });
+        const approved = intent.kind === 'config' ? intent : (result.intent ?? intent);
+        pending.set(token, { id, intent: approved, revision: result.revision });
         // A preview may contain credentials, so it expires even when no further requests arrive.
         setTimeout(() => pending.delete(token), 120_000).unref();
         return { ...result.change, token };
@@ -186,6 +172,8 @@ export function apply(ctx: Context) {
         throw new Failure('invalid');
     }
   }
+
+  registerCaddy(ctx, () => bridge, handle);
 
   ctx.connection.fetch.register({
     path: apiPath,
