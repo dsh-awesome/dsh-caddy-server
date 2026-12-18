@@ -10,7 +10,84 @@ export interface Device {
 
 export type Section = 'sites' | 'certificates' | 'logs' | 'changes';
 
-export type Rule = { host: string; port: number; https: number };
+export type Scheme = 'http' | 'https' | 'h2c';
+export type Policy = 'round_robin' | 'least_conn' | 'ip_hash' | 'first' | 'random';
+export type RedirectCode = 301 | 302 | 307 | 308;
+export type TlsMode = 'auto' | 'internal' | 'email' | 'files';
+export type IpMode = 'off' | 'allow' | 'deny';
+
+export interface Upstream {
+  scheme: Scheme;
+  host: string;
+  port: number;
+}
+
+export interface HeaderValue {
+  name: string;
+  value: string;
+}
+
+export type Handler =
+  | {
+      type: 'proxy';
+      upstreams: Upstream[];
+      policy: Policy;
+      /** Health check path; empty turns active checks off. */
+      health: string;
+      interval: number;
+      /** Sends the upstream's own host instead of the visitor's. */
+      upstreamHost: boolean;
+      insecure: boolean;
+      headers: HeaderValue[];
+    }
+  | { type: 'static'; root: string; browse: boolean; spa: boolean }
+  | { type: 'redirect'; to: string; code: RedirectCode; keepPath: boolean }
+  | { type: 'respond'; status: number; body: string }
+  /** Requests are answered by directives the form keeps as written. */
+  | { type: 'raw' };
+
+export interface Route {
+  path: string;
+  strip: boolean;
+  handler: Handler;
+}
+
+/** A user with `password` sets it; without one the target keeps the saved hash. */
+export interface AuthUser {
+  user: string;
+  password?: string;
+}
+
+/**
+ * A site block as the form sends it. Whatever the form cannot read stays in the Caddyfile as written, and the target
+ * rewrites only the parts whose meaning changed.
+ */
+export interface SiteSpec {
+  hosts: string[];
+  port: number;
+  http: boolean;
+  www: boolean;
+  handler: Handler;
+  routes: Route[];
+  tls: { mode: TlsMode; email: string; cert: string; key: string };
+  auth: { users: AuthUser[]; paths: string[] };
+  ip: { mode: IpMode; ranges: string[] };
+  headers: { hsts: boolean; subdomains: boolean; hideServer: boolean; security: boolean; custom: HeaderValue[] };
+  encode: boolean;
+  /** Request body limit in MB; 0 means none. */
+  maxBody: number;
+}
+
+/** A site block as the target reads it. */
+export interface ManagedSpec extends SiteSpec {
+  /** Directives the form cannot read, by name; saving keeps them as written. */
+  kept: string[];
+  /**
+   * Kept directives answer requests, so path rules, sign-in and address rules could not guard them. The target refuses
+   * to change those three.
+   */
+  fixed: boolean;
+}
 
 export type FileIntent =
   | { kind: 'config'; revision: string; source: string }
@@ -35,12 +112,14 @@ export interface Caddyfile {
 
 export interface FilePreview {
   token: string;
-  diff: string;
+  /** The Caddyfile the target would write; the client diffs it against the one it loaded. */
+  source: string;
   changed: boolean;
 }
 
 export type SiteIntent =
-  | { kind: 'add' | 'edit'; rule: Rule }
+  | { kind: 'add'; spec: SiteSpec }
+  | { kind: 'edit'; host: string; spec: SiteSpec }
   | { kind: 'remove'; host: string }
   | { kind: 'undo'; id: string };
 
@@ -49,8 +128,9 @@ export interface Site {
   https: number;
   kind: 'proxy' | 'file' | 'redirect' | 'custom' | 'dsh';
   target: string;
-  managed?: Rule;
-  /** The block the target writes for `managed`. */
+  /** The site block this address belongs to as the form reads it, without password hashes. */
+  managed?: ManagedSpec;
+  /** The block as written, with password hashes hidden and kept directives shown by name only. */
   config?: string;
   certificate?: { issuer: string; expires: number };
 }
@@ -63,8 +143,8 @@ export interface Change {
   kind: SiteIntent['kind'];
   host: string;
   time: number;
-  before: Rule | null;
-  after: Rule | null;
+  before: ManagedSpec | null;
+  after: ManagedSpec | null;
   /** The blocks the target removes and writes, rendered by the target. */
   blocks: { before: string | null; after: string | null };
 }
@@ -112,6 +192,8 @@ export type ErrorCode =
   | 'drift'
   | 'duplicate'
   | 'reserved'
+  | 'root'
+  | 'password'
   | 'validation'
   | 'reload'
   | 'reloadOnly'

@@ -1,85 +1,62 @@
 import * as React from 'react';
 import {
   Button,
-  Input,
   Modal,
   IconFollowsystemOutlineRegular as Monitor,
   IconTerminalOutlineRegular as Terminal,
   IconWarningOutlineRegular as Warning,
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
-import { localDevice, type Intent, type Preview, type Rule, type Device, type Change } from '../../shared';
-import { address, server } from '../lib/format';
+import {
+  localDevice,
+  type Intent,
+  type Preview,
+  type ManagedSpec,
+  type SiteSpec,
+  type Device,
+  type Change,
+} from '../../shared';
+import { server } from '../lib/format';
 import { request } from '../lib/request';
 import { errorText, text } from '../locale';
+import { Diff } from './Diff';
 import { Timestamp } from './Timestamp';
 
-export type Action = { kind: 'add' } | { kind: 'edit' | 'remove'; rule: Rule } | { kind: 'undo'; change: Change };
+export type Action =
+  | { kind: 'add' }
+  | { kind: 'edit'; spec: ManagedSpec }
+  | { kind: 'remove'; spec: ManagedSpec }
+  | { kind: 'undo'; change: Change };
 
-function submitLabel(preview: Preview | undefined, past: Change | null) {
-  if (!preview) return past ? text.editor.previewUndo : text.editor.preview;
-  if (preview.kind === 'undo') return text.actions.undo;
-  return preview.after ? text.editor.apply : text.actions.remove;
+/** The addresses a site answers on, as one line. */
+function addresses(spec: SiteSpec) {
+  const suffix = spec.port === (spec.http ? 80 : 443) ? '' : `:${spec.port}`;
+  const hosts = spec.www ? [...spec.hosts, `www.${spec.hosts[0]}`] : spec.hosts;
+  return hosts.map((host) => host + suffix).join(', ');
 }
 
-function isPort(value: string) {
-  return /^[1-9]\d{0,4}$/.test(value) && +value <= 65535;
-}
-
-// The same pattern manage.py enforces on the target.
-function validHost(value: string) {
-  return value.length <= 253 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value);
-}
-
-/** Marks every line of a configuration block as removed or added. */
-function prefixed(block: string, prefix: string) {
-  return block
-    .replace(/\n$/, '')
-    .split('\n')
-    .map((line) => prefix + line)
-    .join('\n');
-}
-
+/** Confirms removing a site or undoing a change; both take a site off or put an old one back, so they ask first. */
 export function Editor({
   action,
   device,
   close,
   saved,
 }: {
-  action: Action;
+  action: Extract<Action, { kind: 'remove' | 'undo' }>;
   device: Device;
   close: () => void;
   saved: () => void;
 }) {
-  const original = 'rule' in action ? action.rule : null;
   const past = action.kind === 'undo' ? action.change : null;
-  const [host, setHost] = React.useState(original?.host ?? '');
-  const [backend, setBackend] = React.useState(original?.port.toString() ?? '');
-  const [https, setHttps] = React.useState(original?.https.toString() ?? '443');
   const [preview, setPreview] = React.useState<Preview>();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
-  const [advanced, setAdvanced] = React.useState(!!original && original.https !== 443);
-  const name = host.trim().toLowerCase();
-  const publicPort = https || '443';
-  const domainInvalid = !!name && !validHost(name);
-  const httpsInvalid = !isPort(publicPort);
-  const portError = !isPort(backend) ? text.editor.invalidPort : backend === publicPort ? text.editor.samePort : '';
-  const valid =
-    !!name &&
-    !domainInvalid &&
-    !portError &&
-    !httpsInvalid &&
-    (!original || +backend !== original.port || +publicPort !== original.https);
-  const editing = action.kind === 'edit' || action.kind === 'add';
   const title =
     preview?.kind === 'undo'
       ? text.editor.undoTitle
-      : preview?.kind === 'remove' || action.kind === 'remove'
+      : action.kind === 'remove'
         ? text.editor.removeTitle
-        : preview
-          ? text.editor.preview
-          : text.actions[action.kind === 'undo' ? action.change.kind : action.kind];
+        : text.actions[action.change.kind];
   const id = device.id;
   const diff = preview ?? past;
 
@@ -96,9 +73,7 @@ export function Editor({
       const intent: Intent =
         action.kind === 'undo'
           ? { kind: 'undo', id: action.change.id }
-          : action.kind === 'remove'
-            ? { kind: 'remove', host: action.rule.host }
-            : { kind: action.kind, rule: { host: name, port: +backend, https: +publicPort } };
+          : { kind: 'remove', host: action.spec.hosts[0] };
       setPreview(await request<Preview>({ action: 'preview', id, intent }));
     } catch (e) {
       setError(errorText(e));
@@ -116,26 +91,36 @@ export function Editor({
     } else close();
   }
 
+  // A long diff scrolls, so a message at its end could sit out of view; the footer is always visible.
   const footer = (
     <>
-      <Button
-        variant="outline"
-        size="md"
-        onClick={back}
-        disabled={busy}
-        data-modal-autofocus={editing ? undefined : ''}
-      >
+      {error && (
+        <small role="alert" className="dsh-caddy-server-footer-error">
+          {error}
+        </small>
+      )}
+      <Button variant="outline" size="md" onClick={back} disabled={busy} data-modal-autofocus="">
         {preview ? text.common.back : text.common.cancel}
       </Button>
       {(!past || past.undoable) && (
         <Button
-          className={preview?.kind === 'remove' ? 'dsh-caddy-server-danger' : undefined}
+          className={action.kind === 'remove' ? 'dsh-caddy-server-danger' : undefined}
           variant="primary"
           size="md"
           onClick={next}
-          disabled={busy || (!preview && editing && !valid)}
+          disabled={busy}
         >
-          {busy ? (preview ? text.editor.applying : text.editor.previewing) : submitLabel(preview, past)}
+          {busy
+            ? preview
+              ? text.editor.applying
+              : text.editor.previewing
+            : !preview
+              ? past
+                ? text.editor.previewUndo
+                : text.editor.preview
+              : preview.kind === 'undo'
+                ? text.actions.undo
+                : text.actions.remove}
         </Button>
       )}
     </>
@@ -144,6 +129,7 @@ export function Editor({
     <Modal
       open
       className="dsh-caddy-server-dialog"
+      contentClassName="dsh-caddy-server-scroll"
       title={title}
       onClose={() => {
         if (!busy) close();
@@ -151,94 +137,19 @@ export function Editor({
       closeLabel={text.common.close}
       footer={footer}
     >
-      <div className="dsh-caddy-server-root dsh-caddy-server-form">
+      <div className="dsh-caddy-server-root">
         <div className="dsh-caddy-server-source">
           {device.id === localDevice ? <Monitor size={14} /> : <Terminal size={14} />}
           <span className="dsh-caddy-server-choice-label">{server(device.address)}</span>
         </div>
-        {diff ? (
-          <>
-            <pre className="dsh-caddy-server-code">
-              {diff.blocks.before && (
-                <span className="dsh-caddy-server-minus">{prefixed(diff.blocks.before, '− ')}</span>
-              )}
-              {diff.blocks.after && <span className="dsh-caddy-server-plus">{prefixed(diff.blocks.after, '+ ')}</span>}
-            </pre>
-            {preview && !preview.after && (
-              <div className="dsh-caddy-server-source">
-                <Warning size={14} />
-                {text.editor.unpublish}
-              </div>
-            )}
-            {!preview && past && <Timestamp time={past.time} />}
-          </>
-        ) : action.kind === 'remove' ? (
-          <>
-            <div>{address(action.rule)}</div>
-            <div className="dsh-caddy-server-source">
-              <Warning size={14} />
-              {text.editor.unpublish}
-            </div>
-          </>
-        ) : (
-          <>
-            <label>
-              {text.editor.domain}
-              <Input
-                data-modal-autofocus={original ? undefined : ''}
-                aria-invalid={domainInvalid}
-                value={host}
-                disabled={!!original || busy}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="app.example.com"
-                onChange={(e) => setHost(e.target.value)}
-              />
-              {domainInvalid && <small>{text.editor.invalidDomain}</small>}
-            </label>
-            <label>
-              {text.editor.port}
-              <Input
-                data-modal-autofocus={original ? '' : undefined}
-                aria-invalid={!!backend && !!portError}
-                disabled={busy}
-                inputMode="numeric"
-                value={backend}
-                placeholder="3000"
-                onChange={(e) => setBackend(e.target.value)}
-              />
-              {backend && portError && <small>{portError}</small>}
-            </label>
-            <details
-              className="dsh-caddy-server-detail"
-              open={advanced}
-              onToggle={(e) => setAdvanced(e.currentTarget.open)}
-            >
-              <summary>
-                {text.editor.advanced}
-                {publicPort !== '443' && !advanced && (
-                  <span className="dsh-caddy-server-muted">
-                    {' '}
-                    {text.sites.https} {publicPort}
-                  </span>
-                )}
-              </summary>
-              <label>
-                {text.editor.https}
-                <Input
-                  disabled={busy}
-                  aria-invalid={httpsInvalid}
-                  placeholder="443"
-                  inputMode="numeric"
-                  value={https}
-                  onChange={(e) => setHttps(e.target.value)}
-                />
-                {httpsInvalid && <small>{text.editor.invalidPort}</small>}
-              </label>
-            </details>
-          </>
+        {diff ? <Diff blocks={diff.blocks} /> : action.kind === 'remove' && <div>{addresses(action.spec)}</div>}
+        {(action.kind === 'remove' || preview?.after === null) && (
+          <div className="dsh-caddy-server-source">
+            <Warning size={14} />
+            {text.editor.unpublish}
+          </div>
         )}
-        {error && <small role="alert">{error}</small>}
+        {!preview && past && <Timestamp time={past.time} />}
       </div>
     </Modal>
   );

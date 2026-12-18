@@ -18,6 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     closeLabel: string;
     footer?: ReactNode;
     className?: string;
+    contentClassName?: string;
     children: ReactNode;
   }>;
   export const Input: ComponentType<ComponentPropsWithRef<'input'> & { icon?: ReactNode }>;
@@ -27,15 +28,23 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
     options: readonly { value: Value; label: string }[];
     onChange: (value: Value) => void;
     label: string;
+    disabled?: boolean;
     className?: string;
   }): ReactNode;
+  export const Switch: ComponentType<{
+    checked: boolean;
+    onChange: (next: boolean) => void;
+    label: string;
+    disabled?: boolean;
+    describedBy?: string;
+  }>;
   export const Tag: ComponentType<{ tone: 'neutral' | 'warning' | 'danger'; children: ReactNode }>;
   export const Menu: ComponentType<{
     open: boolean;
     anchor: ReactNode;
     anchorRef: import('react').RefObject<HTMLElement | null>;
     portal: boolean;
-    align: 'end';
+    align?: 'start' | 'end';
     items: { id: string; label: string; icon?: ReactNode }[];
     selectedId?: string;
     onSelect(id: string): void;
@@ -71,4 +80,32 @@ declare module '@deepseek-ai/dsh-client-ui-primitives/client' {
   export const IconEditOutlineRegular: Icon;
   export const IconEyeOutlineRegular: Icon;
   export const IconChevronRightOutlineRegular: Icon;
+  export function isMobileDevice(): boolean;
+
+  export interface CodeToolbarLabels {
+    codeLabel: string;
+    wrapLabel: string;
+    unwrapLabel: string;
+  }
+  export const CodeBlock: ComponentType<{
+    code: string;
+    lang?: string;
+    copyLabel: string;
+    copiedLabel: string;
+    toolbarLabels?: CodeToolbarLabels;
+    className?: string;
+  }>;
+  export const DiffBlock: ComponentType<{
+    diffs: { path: string; oldText: string | null; newText: string }[];
+    labels: CodeToolbarLabels & {
+      copy: string;
+      copied: string;
+      collapseAria: string;
+      expandAria: (hidden: number) => string;
+      collapse: string;
+      expand: (hidden: number) => string;
+    };
+    maxLines?: number;
+    className?: string;
+  }>;
 }

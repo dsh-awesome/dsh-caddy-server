@@ -37,6 +37,9 @@ def command(*args, **kwargs):
 assert recent() == [dict(host=host, time=42, code="error", status=502)]
 `));
 
+test('one parser reads every site block, keeping what the form cannot edit as written', () =>
+  check(readFileSync(new URL('parser.py', import.meta.url), 'utf8')));
+
 test('site forms edit the main Caddyfile with its validation, backup and rollback', () =>
   check(readFileSync(new URL('sites.py', import.meta.url), 'utf8')));
 

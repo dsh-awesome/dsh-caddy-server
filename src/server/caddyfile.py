@@ -1,5 +1,4 @@
 from contextlib import contextmanager, suppress
-import difflib
 import stat
 
 
@@ -50,12 +49,28 @@ def configuration_lock():
             os.close(fd)
 
 
+def comparable(config):
+    # file_server also hides the file the config was loaded from, unless a pattern already covers it.
+    # The candidate comes from a staged file, so that entry differs from the service's and is left out.
+    def strip(value):
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        if isinstance(value, dict):
+            result = {key: strip(item) for key, item in value.items()}
+            if result.get("handler") == "file_server" and isinstance(result.get("hide"), list):
+                result["hide"] = [item for item in result["hide"] if item != str(CADDY)
+                                  and not os.path.basename(str(item)).startswith(".dsh-stage-")]
+            return result
+        return value
+    return strip(config)
+
+
 def reload_caddy(path, expected):
     if sys.platform == "linux":
         result = command("systemctl", "reload", "caddy", timeout=10)
     else:
         result = command("caddy", "reload", "--config", path, "--adapter", "caddyfile", "--force", timeout=10)
-    return result is not None and runtime() == expected
+    return result is not None and comparable(runtime()) == comparable(expected)
 
 
 def service_blocker():
@@ -115,7 +130,7 @@ def write_blocker(live):
         return reason
     if live is None:
         return "endpoint"
-    if adapt(CADDY) != live:
+    if comparable(adapt(CADDY)) != comparable(live):
         return "drift"
 
 
@@ -236,16 +251,22 @@ def change_config(request):
             if change:
                 sites = sites_of(candidate)
                 if change["after"]:
-                    require(matches_proxy(sites, change["after"]), "validation")
+                    require(served(sites, change["after"]), "validation")
                 else:
-                    require(not any(site["host"] == change["host"] for site in sites), "validation")
-            plan = digest([revision, draft, candidate, change])
+                    gone = addresses(change["before"])
+                    require(not any(site["host"] in gone for site in sites), "validation")
+            # Preview and apply each validate their own staged copy, whose name the adapted config may carry.
+            plan = digest([revision, draft, comparable(candidate), change])
             if request["action"] == "preview":
                 if change:
-                    return {"change": dict(change, blocks=blocks(change)), "revision": plan}
-                diff = "\n".join(difflib.unified_diff(source.split("\n"), draft.split("\n"),
-                                                     "Caddyfile", "Caddyfile", lineterm=""))
-                return {"change": {"diff": diff, "changed": draft != source}, "revision": plan}
+                    public_change = dict(change, before=public(change["before"]), after=public(change["after"]),
+                                         blocks=blocks(change))
+                    # Apply replays this intent: password hashes are salted, so it must carry them, not the passwords.
+                    # Entries the form cannot read stay on the target; the form's spec never carries them.
+                    resolved = (dict(intent, spec={k: v for k, v in change["after"].items() if k != "extra"})
+                                if intent["kind"] in ("add", "edit") else intent)
+                    return {"change": public_change, "revision": plan, "intent": resolved}
+                return {"change": {"source": draft, "changed": draft != source}, "revision": plan}
             require(request["action"] == "apply" and plan == request["revision"], "stale")
             if draft == source:
                 require(reload_caddy(CADDY, candidate), "reloadOnly")
@@ -259,7 +280,7 @@ def change_config(request):
             try:
                 require(reload_caddy(CADDY, candidate), "reload")
                 if change:
-                    record = dict(change, hash=digest([source, draft, candidate]))
+                    record = dict(change, hash=digest([source, draft, comparable(candidate)]))
                     write(backup.with_suffix(".json"), json.dumps(record), 0o600)
             except Exception:
                 try:

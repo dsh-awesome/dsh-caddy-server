@@ -325,14 +325,6 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
   font: var(--dsw-font-xs-13);
 }
 
-.dsh-caddy-server-form details {
-  margin-top: -5px;
-}
-
-.dsh-caddy-server-form details label {
-  margin-top: 10px;
-}
-
 /* Lists are borderless like the host's main pages; only the detail properties sit in a card. */
 .dsh-caddy-server-group {
   min-width: 0;
@@ -362,8 +354,7 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
 }
 
 @media (hover: hover) {
-  .dsh-caddy-server-root button.dsh-caddy-server-row:hover,
-  .dsh-caddy-server-detail summary:hover {
+  .dsh-caddy-server-root button.dsh-caddy-server-row:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 
@@ -511,14 +502,6 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
   text-overflow: ellipsis;
 }
 
-.dsh-caddy-server-detail summary {
-  cursor: pointer;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xs-13);
-  padding: 5px 0;
-  border-radius: 6px;
-}
-
 .dsh-caddy-server-code {
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-interactive-bg-hover);
@@ -531,29 +514,90 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
   overflow-x: auto;
 }
 
-/* The doubled class outranks the host Modal's fixed 380px width; configuration lines need the extra room. */
+/* The host's code and diff cards carry a markdown paragraph margin; here they sit in a column with its own gap. */
+.dsh-caddy-server-root .dsh-caddy-server-card {
+  margin: 0;
+}
+
+/* The doubled class outranks the host Modal's fixed 380px width; configuration lines need the extra room.
+   A long diff scrolls inside the card the way the host's import dialog does, so the footer stays put. */
 .dsh-caddy-server-dialog.dsh-caddy-server-dialog {
-  width: min(460px, 100%);
+  width: min(480px, 100%);
+  max-height: min(800px, 100%);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-.dsh-caddy-server-minus,
-.dsh-caddy-server-plus {
-  display: block;
+.dsh-caddy-server-dialog .dsh-caddy-server-footer-error {
+  flex: 1;
+  min-width: 0;
   color: var(--dsw-alias-state-error-primary);
+  font: var(--dsw-font-xxs-12);
+  overflow-wrap: anywhere;
 }
 
-.dsh-caddy-server-plus {
-  color: var(--dsw-alias-state-success-primary);
+.dsh-caddy-server-scroll {
+  min-height: 0;
+  margin-bottom: -4px;
+  padding-bottom: 4px;
+  overflow-y: auto;
 }
 
-.dsh-caddy-server-form label {
+.dsh-caddy-server-fields,
+.dsh-caddy-server-field,
+.dsh-caddy-server-rows,
+.dsh-caddy-server-rows-item {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  font: var(--dsw-font-xs-strong-13);
+  min-width: 0;
 }
 
-.dsh-caddy-server-form label input {
+.dsh-caddy-server-fields {
+  gap: 14px;
+}
+
+/* The host's settings fields keep 6px between a label, its control and the note under it. */
+.dsh-caddy-server-field {
+  gap: 6px;
+}
+
+/* The site form reads as a settings column: narrower than the page, so a port field is not 900px wide.
+   Its spacing is the host provider editor's (Settings → Models). */
+.dsh-caddy-server-site {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 720px;
+}
+
+/* The actions follow the window's bottom edge while the form scrolls, on the page's own background like the
+   host's sticky plugin header. Sticking is measured inside the page's 48px bottom padding, so the bar reaches
+   past it to the window edge. */
+.dsh-caddy-server-root .dsh-caddy-server-actionbar {
+  position: sticky;
+  bottom: -48px;
+  z-index: 1;
+  max-width: 720px;
+  padding-block: 12px 16px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+
+/* The label only ties its caption to the control; the field lays both out. */
+.dsh-caddy-server-label {
+  display: contents;
+}
+
+/* Field and switch captions are the host provider editor's field labels, one step below a section heading. */
+.dsh-caddy-server-field > span:first-child,
+.dsh-caddy-server-label > span:first-child,
+.dsh-caddy-server-toggle > span > span {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-strong-12);
+}
+
+.dsh-caddy-server-form input {
   font-weight: 400;
   width: 100%;
 }
@@ -563,9 +607,191 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
   font: var(--dsw-font-xxs-12);
 }
 
+.dsh-caddy-server-form small.dsh-caddy-server-note,
+.dsh-caddy-server-toggle small {
+  color: var(--dsw-alias-label-tertiary);
+}
+
 /* Input has no invalid state; its wrapper span draws the border. */
-.dsh-caddy-server-form label > span:has(input[aria-invalid='true']) {
+.dsh-caddy-server-form span:has(> input[aria-invalid='true']) {
   border-color: var(--dsw-alias-state-error-primary);
+}
+
+/* The host provider editor's folding section: a divider, then a heading one step above the field labels with its
+   chevron after it, hovered and focused on the heading alone. */
+.dsh-caddy-server-fold {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+/* A closed body still takes a flex gap in Chrome; the host's folded body is display: none and takes none. */
+.dsh-caddy-server-fold:not([open]) {
+  gap: 0;
+}
+
+.dsh-caddy-server-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 28px;
+  list-style: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.dsh-caddy-server-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dsh-caddy-server-fold-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: -4px;
+  padding: 2px 2px 2px 4px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-strong-13);
+}
+
+.dsh-caddy-server-fold > summary:focus-visible > .dsh-caddy-server-fold-title {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+@media (hover: hover) {
+  .dsh-caddy-server-fold > summary:hover > .dsh-caddy-server-fold-title {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.dsh-caddy-server-fold > .dsh-caddy-server-fields {
+  gap: 12px;
+}
+
+/* The title row of the host's collapsible chat groups: a chevron that turns down when open. */
+.dsh-caddy-server-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: -6px;
+  padding: 6px;
+  border-radius: var(--dsw-radius-sm);
+  list-style: none;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-caddy-server-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dsh-caddy-server-section > summary:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.dsh-caddy-server-chevron {
+  display: inline-flex;
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease-in-out);
+}
+
+.dsh-caddy-server-section[open] > summary .dsh-caddy-server-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-caddy-server-chevron {
+    transition: none;
+  }
+}
+
+@media (hover: hover) {
+  .dsh-caddy-server-section > summary:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.dsh-caddy-server-field > .dsh-caddy-server-select {
+  align-self: flex-start;
+}
+
+/* SegmentedControl gives every segment the widest label plus padding, so four types can overflow a phone-width
+   column or a path rule card; equal columns that may shrink keep them inside the field. */
+.dsh-caddy-server-form .dsh-caddy-server-types {
+  align-self: flex-start;
+  max-width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.dsh-caddy-server-form .dsh-caddy-server-types button {
+  min-width: 0;
+}
+
+.dsh-caddy-server-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dsh-caddy-server-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font: var(--dsw-font-xs-13);
+}
+
+.dsh-caddy-server-rows {
+  gap: 8px;
+}
+
+/* The host's add-row button in its server form: a dashed row as wide as the entries above it. */
+.dsh-caddy-server-root .dsh-caddy-server-add {
+  height: 32px;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-secondary);
+  border: 1px dashed var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+}
+
+.dsh-caddy-server-rows-item {
+  gap: 6px;
+}
+
+.dsh-caddy-server-rows-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-caddy-server-rows-line > :not(.dsh-caddy-server-icon) {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The remove button sits in the card's corner beside the path caption, so a message under the path cannot move it. */
+.dsh-caddy-server-route > .dsh-caddy-server-rows-line {
+  align-items: flex-start;
+}
+
+.dsh-caddy-server-route > .dsh-caddy-server-rows-line > .dsh-caddy-server-icon {
+  margin-block: -4px;
+  margin-inline-end: -6px;
+}
+
+/* A path rule holds a whole handler, so it sits in a card like the detail properties. */
+.dsh-caddy-server-route {
+  padding: 14px 16px 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
 }
 
 @container (max-width:400px) {
@@ -591,10 +817,6 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
   .dsh-caddy-server-caption {
     font: var(--dsw-font-xxxs-11);
   }
-}
-
-.dsh-caddy-server-file > span {
-  display: inline;
 }
 
 .dsh-caddy-server-confirm {
@@ -676,7 +898,8 @@ html[data-platform='darwin'] .dsh-caddy-server-head {
     grid-auto-columns: minmax(0, 1fr);
   }
   /* SegmentedControl gives every segment the widest label plus 16px padding; four tabs need less to fit a narrow column. */
-  .dsh-caddy-server-top .dsh-caddy-server-tabs button {
+  .dsh-caddy-server-top .dsh-caddy-server-tabs button,
+  .dsh-caddy-server-form .dsh-caddy-server-types button {
     min-width: 0;
     padding-inline: 4px;
   }

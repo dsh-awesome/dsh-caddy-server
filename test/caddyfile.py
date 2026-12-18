@@ -98,10 +98,10 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run", valid
         fcntl.flock(lock, fcntl.LOCK_EX)
         with case.assertRaisesRegex(Error, "busy"):
             change_config(change(original))
-    for draft, code in (("# missing", "oneclick"), (original * 2, "oneclick"),
+    for draft, reason in (("# missing", "oneclick"), (original * 2, "oneclick"),
                         (original + "wrong", "oneclick"), (original + "disabled", "admin"),
                         (original + "syntax", "^validation:2$"), ("a" * 65537, "limit")):
-        with case.assertRaisesRegex(Error, code):
+        with case.assertRaisesRegex(Error, reason):
             change_config(change(draft))
     for bad in (dict(kind="restore", id="../Caddyfile"), dict(source="bad\0data"), dict(source=None)):
         with case.assertRaisesRegex(Error, "invalid"):
@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run", valid
         change_config(pending)
     CADDY.write_text(original)
     assert not reloads and not backups()
-    assert change_config(change(original[:-1]))["change"]["diff"]
+    assert change_config(change(original[:-1]))["change"] == {"source": original[:-1], "changed": True}
     assert change_config(confirm(change(original))) == {"ok": True}
     assert reloads == [original] and not backups()
     for failure in ("fail-reload", "mismatch"):

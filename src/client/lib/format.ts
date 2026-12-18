@@ -1,4 +1,4 @@
-import type { Rule, Site } from '../../shared';
+import type { Site } from '../../shared';
 import { text } from '../locale';
 
 /** Hides the default SSH port so an address reads the same everywhere. */
@@ -7,7 +7,7 @@ export function server(address: string) {
 }
 
 /** The site address as Caddy writes it. */
-export function address({ host, https }: Pick<Rule, 'host' | 'https'>) {
+export function address({ host, https }: Pick<Site, 'host' | 'https'>) {
   return https === 443 ? host : `${host}:${https}`;
 }
 

@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { apiPath, localDevice, name, type Command, type InstallJob, type Intent } from '../shared';
+import {
+  apiPath,
+  localDevice,
+  name,
+  type Command,
+  type Handler,
+  type InstallJob,
+  type Intent,
+  type SiteSpec,
+} from '../shared';
 import { check, Failure, run, type MultiServer } from './transport';
 
 export { name };
@@ -35,12 +44,69 @@ function pickIntent(intent: Intent): Intent {
     case 'undo':
       return { kind: 'undo', id: intent.id };
     case 'add':
-    case 'edit': {
-      const { host, port, https } = intent.rule ?? {};
-      return { kind: intent.kind, rule: { host, port, https } };
-    }
+      return { kind: 'add', spec: pickSpec(intent.spec) };
+    case 'edit':
+      return { kind: 'edit', host: intent.host, spec: pickSpec(intent.spec) };
   }
   throw new Failure('invalid');
+}
+
+function pickHandler(value: Handler): Handler {
+  switch (value?.type) {
+    case 'proxy': {
+      const { upstreams, policy, health, interval, upstreamHost, insecure, headers } = value;
+      check(Array.isArray(upstreams) && Array.isArray(headers), 'invalid');
+      return {
+        type: 'proxy',
+        upstreams: upstreams.map(({ scheme, host, port }) => ({ scheme, host, port })),
+        policy,
+        health,
+        interval,
+        upstreamHost,
+        insecure,
+        headers: headers.map(({ name, value }) => ({ name, value })),
+      };
+    }
+    case 'static':
+      return { type: 'static', root: value.root, browse: value.browse, spa: value.spa };
+    case 'redirect':
+      return { type: 'redirect', to: value.to, code: value.code, keepPath: value.keepPath };
+    case 'respond':
+      return { type: 'respond', status: value.status, body: value.body };
+    case 'raw':
+      return { type: 'raw' };
+  }
+  throw new Failure('invalid');
+}
+
+// Rebuilds the spec from known fields so a client cannot pass a password hash or extra keys to the target.
+function pickSpec(spec: SiteSpec): SiteSpec {
+  check(spec && typeof spec === 'object', 'invalid');
+  const { hosts, port, http, www, handler, routes, tls, auth, ip, headers, encode, maxBody } = spec;
+  check(Array.isArray(routes) && Array.isArray(auth?.users) && Array.isArray(headers?.custom) && tls && ip, 'invalid');
+  return {
+    hosts,
+    port,
+    http,
+    www,
+    handler: pickHandler(handler),
+    routes: routes.map(({ path, strip, handler }) => ({ path, strip, handler: pickHandler(handler) })),
+    tls: { mode: tls.mode, email: tls.email, cert: tls.cert, key: tls.key },
+    auth: {
+      users: auth.users.map(({ user, password }) => (password ? { user, password } : { user })),
+      paths: auth.paths,
+    },
+    ip: { mode: ip.mode, ranges: ip.ranges },
+    headers: {
+      hsts: headers.hsts,
+      subdomains: headers.subdomains,
+      hideServer: headers.hideServer,
+      security: headers.security,
+      custom: headers.custom.map(({ name, value }) => ({ name, value })),
+    },
+    encode,
+    maxBody,
+  };
 }
 
 export function apply(ctx: Context) {
@@ -105,7 +171,7 @@ export function apply(ctx: Context) {
         const result = await run(bridge, id, { action: 'preview', intent }, stop);
         check(pending.size < 64, 'limit');
         const token = randomUUID();
-        pending.set(token, { id, intent, revision: result.revision });
+        pending.set(token, { id, intent: result.intent ?? intent, revision: result.revision });
         // A preview may contain credentials, so it expires even when no further requests arrive.
         setTimeout(() => pending.delete(token), 120_000).unref();
         return { ...result.change, token };

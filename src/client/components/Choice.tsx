@@ -10,9 +10,11 @@ type ChoiceProps = Pick<React.ComponentProps<typeof Menu>, 'items' | 'selectedId
   label: string;
   hint?: string;
   icon?: React.ReactNode;
+  /** Header pickers sit at the right edge; form fields start at the left one. */
+  align?: 'start' | 'end';
 };
 
-export function Choice({ label, hint, icon, items, selectedId, onSelect }: ChoiceProps) {
+export function Choice({ label, hint, icon, align = 'end', items, selectedId, onSelect }: ChoiceProps) {
   const [open, setOpen] = React.useState(false);
   const anchor = React.useRef<HTMLButtonElement>(null);
   const button = (
@@ -33,7 +35,7 @@ export function Choice({ label, hint, icon, items, selectedId, onSelect }: Choic
     <Menu
       open={open}
       portal
-      align="end"
+      align={align}
       anchorRef={anchor}
       anchor={
         hint && !open ? (

@@ -29,6 +29,7 @@ import { server } from '../lib/format';
 import { errorText, text } from '../locale';
 import { Detail } from './Detail';
 import { FileEditor } from './FileEditor';
+import { SiteEditor } from './SiteEditor';
 import { Sites } from './Sites';
 
 function deviceItems(devices: Device[]) {
@@ -98,13 +99,16 @@ function Panel({
   // The detail page polls on its own, so the list pauses while a site is open.
   const [selected, setSelected] = React.useState<{ site: string; data: Snapshot }>();
   const [action, setAction] = React.useState<Action>();
+  // Adding and editing take a page of their own; removing and undoing are confirmed in a dialog over the list.
+  const page = action?.kind === 'add' || action?.kind === 'edit' ? action : undefined;
+  const dialog = action?.kind === 'remove' || action?.kind === 'undo' ? action : undefined;
   const {
     value: data,
     missing,
     error,
     refresh,
   } = useQuery<Snapshot>(
-    editingFile || selected ? null : { action: 'read', id: device.id, section },
+    editingFile || selected || page ? null : { action: 'read', id: device.id, section },
     section === 'certificates' ? 60_000 : 5_000,
   );
 
@@ -135,6 +139,17 @@ function Panel({
 
   if (editingFile) {
     return <FileEditor device={device} back={() => setEditingFile(false)} />;
+  }
+
+  if (page) {
+    return (
+      <SiteEditor
+        device={device}
+        spec={page.kind === 'edit' ? page.spec : undefined}
+        back={() => setAction(undefined)}
+        saved={saved}
+      />
+    );
   }
 
   const state = data?.state;
@@ -299,8 +314,8 @@ function Panel({
           </div>
         </>
       )}
-      {action && (
-        <Editor key={action.kind} device={device} action={action} close={() => setAction(undefined)} saved={saved} />
+      {dialog && (
+        <Editor key={dialog.kind} device={device} action={dialog} close={() => setAction(undefined)} saved={saved} />
       )}
     </>
   );

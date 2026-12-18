@@ -9,6 +9,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client';
 
 import type { Caddyfile, Device, FileIntent, FilePreview } from '../../shared';
+import { Diff } from '../components/Diff';
 import { IconButton } from '../components/IconButton';
 import { Notice } from '../components/Notice';
 import { ReadOnlyHint } from '../components/ReadOnlyHint';
@@ -34,6 +35,9 @@ export function FileEditor({ device, back }: { device: Device; back: () => void 
   const address = server(device.address);
   const dirty = file && draft !== file.source;
   const selectedBackup = preview?.backup && file?.backups.find((entry) => entry.id === preview.backup);
+  // The diff card treats one trailing newline as a terminator and would draw nothing, so the text stays in view.
+  const lines = (source: string) => source.replace(/\n$/, '');
+  const shown = file && preview?.changed && lines(preview.source) !== lines(file.source);
 
   // Never poll over a draft or load file contents in the background.
   React.useEffect(() => {
@@ -146,24 +150,8 @@ export function FileEditor({ device, back }: { device: Device; back: () => void 
         <Notice message={error?.message} retry={reload} />
       ) : (
         <>
-          {preview?.changed ? (
-            <pre className="dsh-caddy-server-code dsh-caddy-server-file">
-              {preview.diff.split('\n').map((line, i) => (
-                <span
-                  key={i}
-                  className={
-                    line.startsWith('+')
-                      ? 'dsh-caddy-server-plus'
-                      : line.startsWith('-')
-                        ? 'dsh-caddy-server-minus'
-                        : undefined
-                  }
-                >
-                  {line}
-                  {'\n'}
-                </span>
-              ))}
-            </pre>
+          {shown ? (
+            <Diff blocks={{ before: file.source, after: preview.source }} />
           ) : (
             <textarea
               ref={editor}
@@ -226,7 +214,7 @@ export function FileEditor({ device, back }: { device: Device; back: () => void 
         <Modal
           open
           title={text.file.discard}
-          description={text.file.discardDescription}
+          description={text.common.unsaved}
           closeLabel={text.common.close}
           onClose={() => setDiscard(false)}
           footer={
@@ -235,7 +223,7 @@ export function FileEditor({ device, back }: { device: Device; back: () => void 
                 {text.common.cancel}
               </Button>
               <Button className="dsh-caddy-server-danger" variant="primary" onClick={back}>
-                {text.file.discardAction}
+                {text.common.discard}
               </Button>
             </>
           }

@@ -28,10 +28,12 @@ function setup(reply) {
   const react = {
     Fragment: 'fragment',
     createElement: (tag, props, ...children) => ({ tag, props: props ?? {}, children: children.flat(Infinity) }),
+    isValidElement: (node) => !!node && typeof node === 'object' && 'tag' in node,
+    cloneElement: (node, props) => ({ ...node, props: { ...node.props, ...props } }),
     useId: () => hook(() => ({ value: 'id' })).value,
     useRef: (current) => hook(() => ({ current })),
     useState(initial) {
-      const cell = hook(() => ({ value: initial }));
+      const cell = hook(() => ({ value: typeof initial === 'function' ? initial() : initial }));
       return [cell.value, (cell.set ??= setter(cell))];
     },
     useReducer(reducer, initial) {
@@ -88,7 +90,8 @@ function setup(reply) {
       const parent = instance;
       instance = instances.get(key);
       instance.cursor = 0;
-      const out = tag(kids?.length ? { ...props, children: kids } : props);
+      // Like React, a single child reaches the component as itself rather than in an array.
+      const out = tag(kids?.length ? { ...props, children: kids.length === 1 ? kids[0] : kids } : props);
       instance = parent;
       return expand(out, key);
     }
@@ -225,7 +228,7 @@ test('editing the Caddyfile after validation asks for validation again', async (
   const env = setup((body) => {
     if (body.action === 'devices') return { devices: [] };
     if (body.action === 'file') return { source, revision: 'v1', backups: [], reason: null };
-    if (body.action === 'preview') return { token: 'p1', changed: false, diff: '' };
+    if (body.action === 'preview') return { token: 'p1', changed: false, source };
     return snapshot;
   });
   await env.settle();
@@ -240,6 +243,42 @@ test('editing the Caddyfile after validation asks for validation again', async (
   await env.settle();
   assert.equal(env.button('Reload'), undefined);
   assert.ok(env.button('Validate'));
+});
+
+test('a validated Caddyfile change is shown as a diff unless only the final newline differs', async () => {
+  const source = ':80 {\n\trespond 200\n}\n';
+  let draft;
+  const env = setup((body) => {
+    if (body.action === 'devices') return { devices: [] };
+    if (body.action === 'file') return { source, revision: 'v1', backups: [], reason: null };
+    if (body.action === 'preview') return { token: 'p1', changed: true, source: draft };
+    return snapshot;
+  });
+  await env.settle();
+  env.button('Edit Caddyfile').props.onClick();
+  await env.settle();
+  const validate = async (text) => {
+    draft = text;
+    env.find((n) => n.tag === 'textarea').props.onChange({ target: { value: text } });
+    await env.settle();
+    await env.button('Validate').props.onClick();
+    await env.settle();
+  };
+  await validate(source + '# edit\n');
+  const diff = env.find((n) => n.tag === 'DiffBlock');
+  assert.deepEqual({ ...diff.props.diffs[0] }, { path: '/etc/caddy/Caddyfile', oldText: source, newText: draft });
+  assert.equal(
+    env.find((n) => n.tag === 'textarea'),
+    undefined,
+  );
+  env.button('Cancel').props.onClick();
+  await env.settle();
+  await validate(source.slice(0, -1));
+  assert.equal(
+    env.find((n) => n.tag === 'DiffBlock'),
+    undefined,
+  );
+  assert.equal(env.find((n) => n.tag === 'textarea').props.value, draft);
 });
 
 test('a failed poll keeps the last device list and reports the error inline', async () => {
@@ -281,4 +320,236 @@ test('a finished installation shows the sites without a progress status', async 
   );
   assert.match(env.text(), /app\.example\.com/);
   assert.ok(env.button('Add site'));
+});
+
+const blank = {
+  hosts: ['app.example.com'],
+  port: 443,
+  http: false,
+  www: false,
+  handler: {
+    type: 'proxy',
+    upstreams: [{ scheme: 'http', host: '127.0.0.1', port: 3000 }],
+    policy: 'round_robin',
+    health: '',
+    interval: 10,
+    upstreamHost: false,
+    insecure: false,
+    headers: [],
+  },
+  routes: [],
+  tls: { mode: 'auto', email: '', cert: '', key: '' },
+  auth: { users: [], paths: [] },
+  ip: { mode: 'off', ranges: [] },
+  headers: { hsts: false, subdomains: false, hideServer: false, security: false, custom: [] },
+  encode: true,
+  maxBody: 0,
+};
+
+function editor(env) {
+  return {
+    submit: () => env.find((n) => n.tag === 'Button' && n.props.variant === 'primary'),
+    input: (placeholder) => env.find((n) => n.tag === 'Input' && n.props.placeholder === placeholder),
+    toggle: (label) => env.find((n) => n.tag === 'Switch' && n.props.label === label),
+    types: () => env.find((n) => n.tag === 'SegmentedControl' && n.props.label === 'Type'),
+  };
+}
+
+test('a new site is sent as a typed spec, and a field speaks up only once it has a value', async () => {
+  const env = setup((body) => {
+    if (body.action === 'devices') return { devices: [] };
+    if (body.action === 'preview') return { token: 't1', kind: 'add', before: null, after: null, blocks: {} };
+    return snapshot;
+  });
+  await env.settle();
+  env.button('Add site').props.onClick();
+  await env.settle();
+  const form = editor(env);
+  assert.equal(form.submit().props.disabled, true);
+  assert.doesNotMatch(env.text(), /Enter a full domain name/);
+  const steps = [
+    () => form.input('app.example.com').props.onChange({ target: { value: 'bad' } }),
+    () => assert.match(env.text(), /Enter a full domain name/),
+    () => form.input('app.example.com').props.onChange({ target: { value: 'New.Example.com' } }),
+    () => form.types().props.onChange('static'),
+    () => form.input('/var/www/site').props.onChange({ target: { value: '/srv/www/' } }),
+    () => form.toggle('Single-page app').props.onChange(true),
+    () => env.button('Add path rule').props.onClick(),
+    () => form.input('/api').props.onChange({ target: { value: '/api' } }),
+    () => form.input('http://127.0.0.1:3000').props.onChange({ target: { value: 'https://10.0.0.2:8443' } }),
+  ];
+  for (const step of steps) {
+    step();
+    await env.settle();
+  }
+  assert.equal(form.submit().props.disabled, false);
+  await form.submit().props.onClick();
+  await env.settle();
+  const proxy = { ...blank.handler, upstreams: [{ scheme: 'https', host: '10.0.0.2', port: 8443 }] };
+  assert.deepEqual(env.requests.at(-1).body.intent, {
+    kind: 'add',
+    spec: {
+      ...blank,
+      hosts: ['new.example.com'],
+      handler: { type: 'static', root: '/srv/www', browse: false, spa: true },
+      routes: [{ path: '/api', strip: false, handler: proxy }],
+    },
+  });
+});
+
+test('editing keeps saved passwords unless a new one is typed and previews only a real change', async () => {
+  const saved = { ...blank, auth: { users: [{ user: 'admin' }], paths: [] } };
+  const managed = { ...saved, kept: [], fixed: false };
+  const site = { ...snapshot.sites[0], managed, config: 'app.example.com {\n}\n' };
+  const env = setup((body) => {
+    if (body.action === 'devices') return { devices: [] };
+    if (body.action === 'preview') return { token: 't1', kind: 'edit', before: null, after: null, blocks: {} };
+    return { ...snapshot, sites: [site] };
+  });
+  await env.settle();
+  env.find((n) => n.props.onClick && JSON.stringify(n.children).includes('app.example.com')).props.onClick();
+  await env.settle();
+  env.button('Edit site').props.onClick();
+  await env.settle();
+  const form = editor(env);
+  assert.equal(form.input('app.example.com').props.disabled, true);
+  assert.ok(form.input('Leave empty to keep'));
+  assert.equal(form.submit().props.disabled, true);
+  assert.equal(form.input('http://127.0.0.1:3000').props.value, 'http://127.0.0.1:3000');
+  form.input('http://127.0.0.1:3000').props.onChange({ target: { value: '3001' } });
+  await env.settle();
+  await form.submit().props.onClick();
+  const upstreams = [{ scheme: 'http', host: '127.0.0.1', port: 3001 }];
+  assert.deepEqual(env.requests.at(-1).body.intent, {
+    kind: 'edit',
+    host: 'app.example.com',
+    spec: { ...saved, handler: { ...blank.handler, upstreams } },
+  });
+});
+
+test('a hand-written site keeps what the form cannot read, and path rules and access control stay as written', async () => {
+  const managed = { ...blank, handler: { type: 'raw' }, kept: ['log', 'php_fastcgi', 'log'], fixed: true };
+  const site = { ...snapshot.sites[0], managed, config: 'app.example.com {\n\tlog …\n}\n' };
+  const env = setup((body) => {
+    if (body.action === 'devices') return { devices: [] };
+    if (body.action === 'preview') return { token: 't1', kind: 'edit', before: null, after: null, blocks: {} };
+    return { ...snapshot, sites: [site] };
+  });
+  await env.settle();
+  env.find((n) => n.props.onClick && JSON.stringify(n.children).includes('app.example.com')).props.onClick();
+  await env.settle();
+  env.button('Edit site').props.onClick();
+  await env.settle();
+  const form = editor(env);
+  const shown = env.text();
+  assert.match(shown, /The form can't edit log, php_fastcgi\. Saving keeps them as written\./);
+  assert.match(shown, /Change path rules and access control in the Caddyfile\./);
+  assert.match(shown, /Requests are handled by the kept directives\./);
+  assert.ok(!form.types());
+  assert.doesNotMatch(shown, /Path rules|Access control/);
+  assert.equal(form.submit().props.disabled, true);
+  form.toggle('Compression').props.onChange(false);
+  await env.settle();
+  await form.submit().props.onClick();
+  assert.deepEqual(env.requests.at(-1).body.intent, {
+    kind: 'edit',
+    host: 'app.example.com',
+    spec: { ...blank, handler: { type: 'raw' }, encode: false },
+  });
+});
+
+const said = (node) => (typeof node === 'string' ? node : node.children.map(said).join(''));
+
+test('reserved ports, hints and server errors are reported where the user can see them', async () => {
+  const env = setup((body) => {
+    if (body.action === 'devices') return { devices: [] };
+    if (body.action === 'preview') return { error: 'root' };
+    return snapshot;
+  });
+  await env.settle();
+  env.button('Add site').props.onClick();
+  await env.settle();
+  const form = editor(env);
+  const domain = form.input('app.example.com');
+  assert.equal(domain.props['aria-describedby'], undefined);
+  domain.props.onChange({ target: { value: 'app.example.com' } });
+  await env.settle();
+  form.input('http://127.0.0.1:3000').props.onChange({ target: { value: '3000' } });
+  await env.settle();
+  form.input('443').props.onChange({ target: { value: '2019' } });
+  await env.settle();
+  assert.match(env.text(), /Caddy or DSH uses this port/);
+  assert.equal(form.submit().props.disabled, true);
+  form.input('443').props.onChange({ target: { value: '8443' } });
+  await env.settle();
+  // A hint describes its field instead of joining the field's accessible name.
+  const aliases = form.input('example.com');
+  const label = env.find((n) => n.tag === 'label' && n.children.includes(aliases));
+  assert.ok(aliases.props['aria-describedby']);
+  assert.equal(said(label), 'Other domains');
+  assert.match(env.text(), /Separate domains with spaces or commas/);
+  await form.submit().props.onClick();
+  await env.settle();
+  assert.equal(said(env.find((n) => n.props.role === 'alert')), 'The site folder does not exist.');
+});
+
+test('the site page replaces the list and asks before dropping a draft', async () => {
+  const env = setup((body) => (body.action === 'devices' ? { devices: [] } : snapshot));
+  await env.settle();
+  env.button('Add site').props.onClick();
+  await env.settle();
+  assert.equal(
+    env.find((n) => n.tag === 'Modal'),
+    undefined,
+  );
+  assert.equal(env.find((n) => n.tag === 'h1').children.join(''), 'Add site');
+  assert.doesNotMatch(env.text(), /Reverse proxy→127\.0\.0\.1:3000/);
+  env.button('Back').props.onClick();
+  await env.settle();
+  assert.match(env.text(), /Reverse proxy→127\.0\.0\.1:3000/);
+  env.button('Add site').props.onClick();
+  await env.settle();
+  editor(env)
+    .input('app.example.com')
+    .props.onChange({ target: { value: 'draft.example.com' } });
+  await env.settle();
+  env.button('Back').props.onClick();
+  await env.settle();
+  const dialog = env.find((n) => n.tag === 'Modal');
+  assert.equal(dialog.props.title, 'Discard changes to this site?');
+  dialog.props.footer.find((n) => n.props.variant === 'primary').props.onClick();
+  await env.settle();
+  assert.equal(
+    env.find((n) => n.tag === 'Modal'),
+    undefined,
+  );
+  assert.match(env.text(), /Reverse proxy→127\.0\.0\.1:3000/);
+});
+
+test('form sections fold under a heading whose chevron turns down when open', async () => {
+  const env = setup((body) => (body.action === 'devices' ? { devices: [] } : snapshot));
+  await env.settle();
+  env.button('Add site').props.onClick();
+  await env.settle();
+  const fold = () => env.find((n) => n.tag === 'details' && JSON.stringify(n.children).includes('"Path rules"'));
+  const chevron = () => JSON.stringify(fold().children).match(/IconChevron(Right|Down)/)[1];
+  assert.equal(fold().props.className, 'dsh-caddy-server-fold');
+  assert.equal(fold().props.open, false);
+  assert.equal(chevron(), 'Right');
+  fold().props.onToggle({ currentTarget: { open: true } });
+  await env.settle();
+  assert.equal(fold().props.open, true);
+  assert.equal(chevron(), 'Down');
+});
+
+test('removing a site lists the www alias that stops serving with it', async () => {
+  const managed = { ...blank, www: true, kept: [], fixed: false };
+  const site = { ...snapshot.sites[0], managed, config: 'app.example.com {\n}\n' };
+  const env = setup((body) => (body.action === 'devices' ? { devices: [] } : { ...snapshot, sites: [site] }));
+  await env.settle();
+  env.find((n) => n.props.onClick && JSON.stringify(n.children).includes('app.example.com')).props.onClick();
+  await env.settle();
+  env.button('Remove site').props.onClick();
+  await env.settle();
+  assert.match(env.text(), /app\.example\.com, www\.app\.example\.com/);
 });

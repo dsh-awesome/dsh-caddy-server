@@ -202,14 +202,15 @@ def snapshot(section):
     if file_reason is None:
         try:
             source = read_source(CADDY)
-            rules = managed_rules(source, sites)
+            rules = site_rules(source, sites)
             for site in sites:
                 rule = rules.get(site["host"])
                 if rule:
-                    site["managed"] = rule
-                    site["config"] = render(rule)
+                    site["managed"] = public(rule["spec"])
+                    site["config"] = shown(rule["spec"], rule)
             if section == "changes":
-                changes = [change for change, _ in site_changes(source, config)]
+                changes = [dict(change, before=public(change["before"]), after=public(change["after"]))
+                           for change, _ in site_changes(source, config)]
         except (Error, OSError, ValueError):
             file_reason = "unavailable"
     if section == "certificates" and live:

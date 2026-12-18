@@ -1,7 +1,9 @@
 import * as React from 'react';
 import {
   Button,
+  CodeBlock,
   IconChevronLeftOutlineMedium as Back,
+  IconChevronRightOutlineRegular as Next,
   IconListPenOutlineRegular as FileEdit,
   IconEditOutlineRegular as Edit,
   IconWarningOutlineRegular as Warning,
@@ -10,6 +12,7 @@ import {
 import type { Snapshot, Device } from '../../shared';
 import { Alert } from '../components/Alert';
 import { Blank } from '../components/Blank';
+import { toolbar } from '../components/Diff';
 import type { Action } from '../components/Editor';
 import { IconButton } from '../components/IconButton';
 import { Logs } from '../components/Logs';
@@ -79,7 +82,7 @@ export function Detail({
           <IconButton
             label={text.actions.edit}
             icon={<Edit size={16} />}
-            onClick={() => edit({ kind: 'edit', rule })}
+            onClick={() => edit({ kind: 'edit', spec: rule })}
           />
         ) : data.writable ? (
           <IconButton label={text.file.edit} icon={<FileEdit size={16} />} onClick={openFile} />
@@ -102,9 +105,20 @@ export function Detail({
                   : text.common.loading,
           )}
         {site.config && (
-          <details className="dsh-caddy-server-detail">
-            <summary>{text.sites.viewConfig}</summary>
-            <pre className="dsh-caddy-server-code">{site.config}</pre>
+          <details className="dsh-caddy-server-detail dsh-caddy-server-section">
+            <summary>
+              <span className="dsh-caddy-server-chevron">
+                <Next size={14} />
+              </span>
+              {text.sites.viewConfig}
+            </summary>
+            <CodeBlock
+              className="dsh-caddy-server-card"
+              code={site.config}
+              copyLabel={text.code.copy}
+              copiedLabel={text.code.copied}
+              toolbarLabels={toolbar()}
+            />
           </details>
         )}
       </div>
@@ -121,7 +135,7 @@ export function Detail({
       </div>
       {rule && (
         <div>
-          <Button variant="outline" size="sm" onClick={() => edit({ kind: 'remove', rule })}>
+          <Button variant="outline" size="sm" onClick={() => edit({ kind: 'remove', spec: rule })}>
             {text.actions.remove}
           </Button>
         </div>

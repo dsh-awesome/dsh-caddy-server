@@ -9,7 +9,7 @@ const headers = { 'content-type': 'application/json', 'x-dsh-caddy': '1' };
 
 function preview(task) {
   const change = ['config', 'restore'].includes(task.intent.kind)
-    ? { changed: true, diff: '-before\n+after' }
+    ? { changed: true, source: 'after' }
     : { kind: task.intent.kind };
   return { revision: 'version', change };
 }
@@ -162,8 +162,8 @@ test('Caddyfile previews and restores use a single-use draft on the chosen devic
   await h.call({ action: 'file', id, path: '/ignored' });
   assert.deepEqual(h.tasks, [{ action: 'file' }]);
   for (const intent of [config, restore]) {
-    const { token, changed, diff } = await h.call({ action: 'preview', id, intent: { ...intent, path: '/ignored' } });
-    assert.ok(token && changed && diff);
+    const { token, changed, source } = await h.call({ action: 'preview', id, intent: { ...intent, path: '/ignored' } });
+    assert.ok(token && changed && source);
     const confirm = { action: 'apply', id, token };
     assert.equal((await h.call({ ...confirm, id: 'local' })).error, 'stale');
     assert.deepEqual(await h.call({ ...confirm, intent: { source: 'replaced' } }), { ok: true });
@@ -172,21 +172,76 @@ test('Caddyfile previews and restores use a single-use draft on the chosen devic
   }
 });
 
+const spec = {
+  hosts: ['app.example.com'],
+  port: 8443,
+  http: false,
+  www: false,
+  handler: {
+    type: 'proxy',
+    upstreams: [{ scheme: 'http', host: '127.0.0.1', port: 3000 }],
+    policy: 'round_robin',
+    health: '',
+    interval: 10,
+    upstreamHost: false,
+    insecure: false,
+    headers: [],
+  },
+  routes: [{ path: '/docs', strip: true, handler: { type: 'static', root: '/srv/docs', browse: false, spa: true } }],
+  tls: { mode: 'auto', email: '', cert: '', key: '' },
+  auth: { users: [{ user: 'admin', password: 'secret' }, { user: 'ops' }], paths: [] },
+  ip: { mode: 'off', ranges: [] },
+  headers: { hsts: false, subdomains: false, hideServer: false, security: false, custom: [] },
+  encode: true,
+  maxBody: 0,
+};
+
 test('preview binds the device and exact changes to a single confirmation', async () => {
   const h = host();
   h.connect();
   const { id } = device;
-  const rule = { host: 'app.example.com', https: 8443, port: 3000 };
-  const intent = { kind: 'add', rule };
-  const { token, kind } = await h.call({
-    action: 'preview',
-    id,
-    intent: { ...intent, rule: { ...rule, extra: true } },
-  });
+  const intent = { kind: 'add', spec };
+  const extra = {
+    ...spec,
+    extra: true,
+    handler: { ...spec.handler, extra: true },
+    auth: { ...spec.auth, users: [{ user: 'admin', password: 'secret', hash: 'forged' }, { user: 'ops' }] },
+  };
+  const { token, kind } = await h.call({ action: 'preview', id, intent: { ...intent, spec: extra } });
   assert.equal(kind, 'add');
+  assert.deepEqual(h.tasks.at(-1).intent, intent);
   const confirm = { id, action: 'apply', token };
   assert.equal((await h.call({ ...confirm, id: 'local' })).error, 'stale');
   assert.deepEqual(await h.call({ ...confirm, intent: { kind: 'remove' } }), { ok: true });
   assert.equal((await h.call(confirm)).error, 'stale');
   assert.deepEqual(h.tasks.at(-1), { action: 'apply', revision: 'version', intent });
+});
+
+test('apply replays the hashed intent from the target, so the password is not kept for confirmation', async () => {
+  const hashed = { ...spec, auth: { users: [{ user: 'admin', hash: '$2a$14$' + 'x'.repeat(53) }], paths: [] } };
+  const h = host((task) =>
+    task.action === 'preview'
+      ? {
+          revision: 'version',
+          change: { kind: 'edit' },
+          intent: { kind: 'edit', host: 'app.example.com', spec: hashed },
+        }
+      : { ok: true },
+  );
+  h.connect();
+  const intent = { kind: 'edit', host: 'app.example.com', spec };
+  const preview = await h.call({ action: 'preview', id: device.id, intent });
+  assert.equal(preview.intent, undefined);
+  assert.ok(!JSON.stringify(preview).includes('$2a$'));
+  await h.call({ action: 'apply', id: device.id, token: preview.token });
+  assert.deepEqual(h.tasks.at(-1).intent.spec, hashed);
+  assert.ok(!JSON.stringify(h.tasks.at(-1)).includes('secret'));
+});
+
+test('a site handled by kept directives passes on only its type, and read-only fields are dropped', async () => {
+  const h = host();
+  h.connect();
+  const sent = { ...spec, handler: { type: 'raw', lines: ['php_fastcgi x'] }, kept: ['php_fastcgi'], fixed: false };
+  await h.call({ action: 'preview', id: device.id, intent: { kind: 'edit', host: 'app.example.com', spec: sent } });
+  assert.deepEqual(h.tasks.at(-1).intent.spec, { ...spec, handler: { type: 'raw' } });
 });
