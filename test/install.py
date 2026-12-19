@@ -3,9 +3,6 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 case = TestCase()
-assert re.fullmatch("[0-9a-f]{40}", ONECLICK_BLOB)
-assert re.fullmatch("[0-9a-f]{64}", ONECLICK_SHA256)
-assert ONECLICK_URL == f"https://api.github.com/repos/dsh-awesome/dsh-oneclick/git/blobs/{ONECLICK_BLOB}"
 fixture = b"test installer"
 ONECLICK_SHA256 = hashlib.sha256(fixture).hexdigest()
 

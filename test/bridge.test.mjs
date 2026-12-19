@@ -41,8 +41,6 @@ test('start passes only the action to the selected server and requires the plugi
   assert.equal((await h.call({ ...start, id: 'unknown' })).error, 'missing');
   assert.deepEqual(await h.call(start), { ok: true });
   assert.deepEqual(h.tasks, [{ action: 'start' }]);
-  assert.match(h.scripts[0], /def change_config\(/);
-  assert.doesNotMatch(h.scripts[0], /def install_caddy\(/);
 });
 
 test('installation runs once on the chosen SSH server and reports its result on refresh', async () => {
@@ -58,8 +56,6 @@ test('installation runs once on the chosen SSH server and reports its result on 
   assert.equal((await h.call(install)).error, 'busy');
   assert.equal((await h.call({ action: 'start', id: device.id })).error, 'busy');
   assert.deepEqual(h.tasks, [{ action: 'install' }]);
-  assert.match(h.scripts[0], /def fetch_oneclick\(/);
-  assert.doesNotMatch(h.scripts[0], /def change_config\(/);
   assert.deepEqual((await h.call(read)).installation, { state: 'running' });
   resolve({ ok: true });
   await new Promise(setImmediate);

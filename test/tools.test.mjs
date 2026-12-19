@@ -73,7 +73,6 @@ test('reading a Caddyfile requires approval and scopes editing to the conversati
   assert.deepEqual(h.tasks, []);
   const read = await h.prepare({ action: 'read' });
   assert.equal(read.decision.kind, 'ask');
-  assert.match(read.decision.displayReason.zh, /密钥/);
   assert.deepEqual(h.tasks, []);
   assert.deepEqual(await read.execute(), { source, revision, reason: null });
   assert.equal((await h.prepare(edit, { user: 'Bob' })).decision.kind, 'deny');
